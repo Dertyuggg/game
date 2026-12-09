@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { socket, SERVER_URL } from './multiplayer/socket.js';
 import { RoomClient, saveSession, loadSession, clearSession } from './multiplayer/RoomClient.js';
 import { loadSettings, saveSettings } from './config/settings.js';
@@ -6,6 +6,9 @@ import MainMenu from './components/MainMenu.jsx';
 import Lobby from './components/Lobby.jsx';
 import Settings from './components/Settings.jsx';
 import Credits from './components/Credits.jsx';
+const Game = lazy(() => import('./components/Game.jsx')); // keeps the menu light: three.js loads on match start
+
+const sandbox = new URLSearchParams(window.location.search).has('sandbox'); // /?sandbox opens the range without a room
 
 export default function App() {
   const [screen, setScreen] = useState('menu'); // menu | settings | credits | lobby | match
@@ -95,7 +98,7 @@ export default function App() {
         </div>
       )}
 
-      {screen === 'menu' && (
+      {!sandbox && screen === 'menu' && (
         <MainMenu name={name} setName={n => updateSettings({ ...settings, name: n })} busy={busy} error={error}
           onCreate={create} onJoin={join} onSettings={() => setScreen('settings')} onCredits={() => setScreen('credits')} />
       )}
@@ -104,13 +107,15 @@ export default function App() {
       {screen === 'lobby' && room && (
         <Lobby room={room} me={me} notice={notice} error={error} onReady={ready} onStart={start} onLeave={leave} />
       )}
+      <Suspense fallback={<section className="panel narrow"><h2>Preparing our little world…</h2></section>}>
       {screen === 'match' && room && (
-        <section className="panel narrow">
-          <h2>Match started</h2>
-          <p>Both players are connected in room {room.code}. The 3D world arrives in Phase 2.</p>
-          <div className="actions"><button className="btn" onClick={leave}>Leave match</button></div>
-        </section>
+        <Game settings={settings} onSettingsChange={updateSettings} roomCode={room.code}
+          spawnIndex={Math.max(0, room.players.findIndex(p => p.id === me))} onLeave={leave} />
       )}
+      {sandbox && (
+        <Game settings={settings} onSettingsChange={updateSettings} onLeave={() => { location.search = ''; }} />
+      )}
+      </Suspense>
     </main>
   );
 }
