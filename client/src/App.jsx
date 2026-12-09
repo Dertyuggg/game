@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { socket } from './multiplayer/socket.js';
+import { socket, SERVER_URL } from './multiplayer/socket.js';
 import { RoomClient, saveSession, loadSession, clearSession } from './multiplayer/RoomClient.js';
 import { loadSettings, saveSettings } from './config/settings.js';
 import MainMenu from './components/MainMenu.jsx';
@@ -16,6 +16,7 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [connected, setConnected] = useState(false);
+  const [connError, setConnError] = useState('');
   const noticeTimer = useRef();
 
   const flash = msg => { setNotice(msg); clearTimeout(noticeTimer.current); noticeTimer.current = setTimeout(() => setNotice(''), 4000); };
@@ -31,7 +32,8 @@ export default function App() {
       if (res.ok) { setMe(res.playerId); setRoom(res.room); setScreen(res.room.status === 'in-match' ? 'match' : 'lobby'); }
       else { clearSession(); setRoom(null); setMe(null); setScreen('menu'); }
     };
-    const onConnect = () => { setConnected(true); tryRejoin(); };
+    const onConnect = () => { setConnected(true); setConnError(''); tryRejoin(); };
+    const onConnectError = err => setConnError(err?.message || 'unknown error');
     const onDisconnect = () => setConnected(false);
     const onState = r => setRoom(r);
     const onJoined = () => flash('Your teammate has entered the facility.');
@@ -40,13 +42,14 @@ export default function App() {
 
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
+    socket.on('connect_error', onConnectError);
     socket.on('room:state', onState);
     socket.on('room:player-joined', onJoined);
     socket.on('room:player-left', onLeft);
     socket.on('match:start', onStart);
     socket.connect();
     return () => {
-      socket.off('connect', onConnect); socket.off('disconnect', onDisconnect);
+      socket.off('connect', onConnect); socket.off('disconnect', onDisconnect); socket.off('connect_error', onConnectError);
       socket.off('room:state', onState); socket.off('room:player-joined', onJoined);
       socket.off('room:player-left', onLeft); socket.off('match:start', onStart);
       socket.disconnect();
@@ -82,6 +85,15 @@ export default function App() {
       <div className={connected ? 'conn on' : 'conn'} title={connected ? 'Connected' : 'Connecting to server'}>
         {connected ? 'Online' : 'Connecting…'}
       </div>
+      {!connected && (
+        <div className="diag" role="status">
+          <div>Server: {SERVER_URL}</div>
+          {connError && <div>Error: {connError}</div>}
+          {SERVER_URL.includes('localhost') && location.hostname !== 'localhost' && (
+            <div>VITE_SERVER_URL is not set in this build. Set it in Vercel and redeploy.</div>
+          )}
+        </div>
+      )}
 
       {screen === 'menu' && (
         <MainMenu name={name} setName={n => updateSettings({ ...settings, name: n })} busy={busy} error={error}

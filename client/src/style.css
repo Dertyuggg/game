@@ -70,3 +70,5 @@ input[type=text], input:not([type]), select { font: inherit; font-size: 16px; co
 
 @media (max-width: 480px) { .menu, .panel { padding: 22px; } .code { font-size: 32px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.diag { position: fixed; bottom: 12px; left: 12px; right: 12px; z-index: 2; font-size: 12px; color: var(--muted); background: rgba(15,17,20,.85); border: 1px solid var(--line); padding: 8px 10px; word-break: break-all; max-width: 560px; }
