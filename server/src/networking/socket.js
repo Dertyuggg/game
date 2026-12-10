@@ -97,7 +97,7 @@ export function attachSockets(httpServer, roomManager) {
       const room = session && roomManager.get(session.code);
       if (!room) return reply({ ok: false, error: 'Not in a room.' });
       if (room.hostId !== session.playerId) return reply({ ok: false, error: 'Only the host can start.' });
-      if (!room.canStart()) return reply({ ok: false, error: 'Both players must be connected and ready.' });
+      if (!room.canStart()) return reply({ ok: false, error: 'All players must be connected and ready.' });
       room.status = 'in-match';
       room.match = new Match(room, (e, payload) => io.to(room.code).emit(e, payload));
       reply({ ok: true });

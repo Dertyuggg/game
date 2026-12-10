@@ -153,5 +153,51 @@ console.log('--- 2. Socket integration: Room isolation, reconnect snapshot, malf
   console.log('Room isolation, validation, and reconnect tests passed!');
 }
 
+console.log('--- 3. Solo match start & duo match continues when one player leaves ---');
+{
+  // A. Solo match start
+  const solo = await conn();
+  const cs = await emit(solo, 'room:create', { name: 'SoloPlayer' });
+  assert.equal(cs.room.canStart, false, 'Cannot start before ready');
+  await emit(solo, 'room:ready', { ready: true });
+  let soloSnap = null;
+  solo.on('match:snapshot', s => { soloSnap = s; });
+  const started = await emit(solo, 'match:start', {});
+  assert(started.ok, 'Solo player can start match once ready');
+  for (let i = 0; i < 30 && !soloSnap; i++) await sleep(50);
+  assert(soloSnap && soloSnap.p.length === 1, 'Solo match produces snapshot with 1 player');
+  solo.disconnect();
+
+  // B. Duo match continues when one player (even the host) leaves mid-match
+  const host = await conn(), guest = await conn();
+  const c = await emit(host, 'room:create', { name: 'LeavingHost' });
+  await emit(guest, 'room:join', { code: c.room.code, name: 'StayingGuest' });
+  await emit(host, 'room:ready', { ready: true });
+  await emit(guest, 'room:ready', { ready: true });
+  assert((await emit(host, 'match:start', {})).ok);
+
+  let guestEnded = null, guestRoom = null, guestSnap = null;
+  guest.on('match:end', d => { guestEnded = d; });
+  guest.on('room:state', r => { guestRoom = r; });
+  guest.on('match:snapshot', s => { guestSnap = s; });
+  for (let i = 0; i < 30 && !guestSnap; i++) await sleep(50);
+  assert.equal(guestSnap.p.length, 2);
+
+  // Host leaves the game explicitly
+  guestSnap = null;
+  await emit(host, 'room:leave', {});
+  await sleep(300);
+  assert.equal(guestEnded, null, 'Match must NOT end when one player leaves');
+  assert.equal(guestRoom.status, 'in-match', 'Room remains in-match');
+  assert.equal(guestRoom.players.length, 1);
+  assert.equal(guestRoom.hostId, guestRoom.players[0].id, 'Host migrated to remaining player');
+  for (let i = 0; i < 30 && !guestSnap; i++) await sleep(50);
+  assert(guestSnap && guestSnap.p.length === 1, 'Match continues sending snapshots to remaining player');
+
+  host.disconnect();
+  guest.disconnect();
+  console.log('Solo start and mid-match leave tests passed!');
+}
+
 console.log('\nALL GENERATOR DEFENSE & RELIABILITY TESTS PASSED');
 process.exit(0);

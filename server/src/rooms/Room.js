@@ -32,10 +32,17 @@ export class Room {
     if (p?.dropTimer) clearTimeout(p.dropTimer);
     this.players = this.players.filter(x => x.id !== playerId);
     if (this.hostId === playerId) this.hostId = this.players[0]?.id ?? null; // host migrates
-    this.players.forEach(x => { x.ready = false; });
-    if (this.status === 'in-match' && this.players.length < 2) {
-      this.status = 'lobby';
-      this.match?.stop(); this.match = null;
+    if (this.status === 'lobby') {
+      this.players.forEach(x => { x.ready = false; });
+    }
+    if (this.status === 'in-match') {
+      if (this.players.length === 0) {
+        this.status = 'lobby';
+        this.match?.stop();
+        this.match = null;
+      } else {
+        this.match?.removePlayer(playerId);
+      }
     }
   }
 
@@ -46,7 +53,8 @@ export class Room {
   }
 
   canStart() {
-    return this.status === 'lobby' && this.players.length === 2 &&
+    return this.status === 'lobby' && this.players.length >= 1 &&
+      this.players.length <= config.maxPlayersPerRoom &&
       this.players.every(p => p.connected && p.ready);
   }
 

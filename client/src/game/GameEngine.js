@@ -150,6 +150,11 @@ export class GameEngine {
 
     this.handlers = {
       'match:snapshot': s => this.onSnapshot(s),
+      'room:player-left': d => {
+        this.mate = null; this.mateId = null;
+        this.remote.root.visible = false;
+        this.cb.onNotice?.(`${d.name} left the match — continuing solo.`);
+      },
       'fx:hit': d => this.onFxHit(d),
       'fx:shot': d => this.onFxShot(d),
       'player:damage': d => this.onDamage(d),
@@ -215,7 +220,8 @@ export class GameEngine {
   onSnapshot(s) {
     this.snap = s;
     const me = s.p.find(p => p.id === this.myId);
-    const mate = s.p.find(p => p.id === this.mateId);
+    const mate = s.p.find(p => p.id !== this.myId);
+    this.mateId = mate?.id ?? null;
     this.me = me;
     this.mate = mate;
     this.zombies.sync(s.z);

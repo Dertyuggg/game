@@ -58,6 +58,19 @@ export class Match {
     this.interval = null;
   }
 
+  removePlayer(playerId) {
+    this.generator.cancelRepair(playerId);
+    for (const p of this.players.values()) {
+      if (p.reviveTarget === playerId) { p.reviveTarget = null; p.reviveProg = 0; }
+    }
+    this.players.delete(playerId);
+    if (this.players.size === 0) {
+      this.stop();
+      return;
+    }
+    this.checkEnd();
+  }
+
   /* ---------- helpers ---------- */
   isConnected(p) { return this.room.players.find(x => x.id === p.id)?.connected !== false; }
   isTargetable(p) { return p.state === 'alive' && this.isConnected(p); }

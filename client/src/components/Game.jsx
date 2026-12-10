@@ -80,7 +80,11 @@ export default function Game({ settings, onSettingsChange, ctx, roomCode, onLeav
   }
 
   const h = hud;
-  const teamStatus = !h ? 'ALIVE' : h.down && (!h.mate || h.mate.st === 'down') ? 'DOWN' : h.down || h.mate?.st === 'down' ? 'ONE DOWN' : 'ALIVE';
+  const teamStatus = !h ? 'ALIVE'
+    : !h.mate ? (h.down ? 'DOWN' : 'SOLO')
+    : h.down && h.mate.st === 'down' ? 'DOWN'
+    : h.down || h.mate.st === 'down' ? 'ONE DOWN'
+    : 'ALIVE';
   const lowHp = h && !h.down && h.hp <= 35;
   const gen = h?.gen;
   const genPct = gen ? Math.max(0, Math.min(100, (gen.hp / Math.max(1, gen.max)) * 100)) : 100;
@@ -182,7 +186,7 @@ export default function Game({ settings, onSettingsChange, ctx, roomCode, onLeav
       {results && (
         <div className="overlay">
           <section className="panel results">
-            <h2>{results.reason === 'generator' ? 'Generator Destroyed — Power Lost' : 'Both Defenders Down'}</h2>
+            <h2>{results.reason === 'generator' ? 'Generator Destroyed — Power Lost' : results.players.length === 1 ? 'Defender Down' : 'Both Defenders Down'}</h2>
             <div className="stat-row"><span>Round reached</span><strong>{results.round}</strong></div>
             <div className="stat-row"><span>Time survived</span><strong>{mmss(results.time)}</strong></div>
             <div className="stat-row"><span>Zombies eliminated</span><strong>{results.kills}</strong></div>

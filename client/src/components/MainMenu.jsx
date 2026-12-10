@@ -9,7 +9,7 @@ export default function MainMenu({ name, setName, busy, error, onCreate, onJoin,
     <section className="menu">
       <header>
         <h1>Our Little Arena</h1>
-        <p className="sub">Two players. One world. Endless waves.</p>
+        <p className="sub">Solo or 2-player co-op. One world. Endless waves.</p>
         <p className="tag">Some worlds are worth surviving together.</p>
       </header>
 
