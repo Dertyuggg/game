@@ -4,7 +4,7 @@ import { io } from 'socket.io-client';
 import { GAME } from '../src/game/GameConfig.js';
 import { Match } from '../src/game/Match.js';
 import { Room } from '../src/rooms/Room.js';
-import { BOUNDS, GENERATOR, terrainHeight } from '../src/game/MapData.js';
+import { BOUNDS, GENERATOR, HOUSES, PLATES, terrainHeight } from '../src/game/MapData.js';
 
 const URL = process.env.URL || 'http://localhost:3001';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -22,9 +22,19 @@ assert.equal(GAME.waveCount(5), 15);
 assert.equal(GAME.waveCount(6), 18);
 assert.equal(GAME.waveCount(7), 21);
 
-// Deterministic terrain height flat on central pad and bounded
+// Deterministic terrain height flat on central pad and houses, and bounded
 assert.equal(terrainHeight(0, 0), 0);
 assert.equal(terrainHeight(8, -8), 0);
+assert.equal(HOUSES.length, 4, '4 houses on the battlefield');
+for (const h of HOUSES) assert.equal(terrainHeight(h.x, h.z), 0, `House ${h.id} terrain is level`);
+for (const pl of PLATES) {
+  assert(Math.hypot(pl.x, pl.z) > 55, `Weapon ${pl.weapon} is spread away from generator`);
+}
+for (let i = 0; i < PLATES.length; i++) {
+  for (let j = i + 1; j < PLATES.length; j++) {
+    assert(Math.hypot(PLATES[i].x - PLATES[j].x, PLATES[i].z - PLATES[j].z) > 65, 'Weapons are spread far apart');
+  }
+}
 assert(BOUNDS.x >= 140 && BOUNDS.z >= 140, 'Map footprint is ~300x300');
 
 // Match + GeneratorManager unit test (headless)

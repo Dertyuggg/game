@@ -42,6 +42,7 @@ export class GameEngine {
     this.hudClock = 0;
     this.sendClock = 0;
     this.groanT = 3;
+    this.stepT = 0.6;
     this.snap = null;
     this.me = null;
     this.mate = null;
@@ -225,6 +226,11 @@ export class GameEngine {
     this.me = me;
     this.mate = mate;
     this.zombies.sync(s.z);
+    for (const ev of this.zombies.consumeEvents()) {
+      const dist = Math.hypot(ev.x - this.player.pos.x, ev.z - this.player.pos.z);
+      if (ev.kind === 'spawn') this.audio.zombieSpawn(dist);
+      else if (ev.kind === 'attack') this.audio.zombieAttack(dist);
+    }
     if (s.gen) this.arena.syncGenerator(s.gen);
 
     if (mate && mate.c) this.remote.setState(mate);
@@ -239,13 +245,14 @@ export class GameEngine {
   }
 
   onFxHit(d) {
+    const dist = d.p ? Math.hypot(d.p[0] - this.player.pos.x, d.p[2] - this.player.pos.z) : 10;
     if (d.by === this.myId) {
       this.cb.onHit?.({ head: d.h, killed: d.k });
       this.audio.hit(d.h);
-      if (d.k) this.audio.kill();
+      if (d.k) { this.audio.kill(); this.audio.zombieDeath(dist); }
     } else {
       this.effects.spark(new THREE.Vector3(d.p[0], d.p[1], d.p[2]), 'blood');
-      if (d.k) this.audio.kill();
+      if (d.k) { this.audio.kill(); this.audio.zombieDeath(dist); }
     }
   }
 
@@ -461,9 +468,15 @@ export class GameEngine {
 
     this.groanT -= dt;
     if (this.groanT <= 0) {
-      this.groanT = 1.2 + Math.random() * 1.8;
-      const d = this.zombies.nearest(this.camera.position.x, this.camera.position.z, 22);
-      if (d !== null) this.audio.groan(d);
+      this.groanT = 1.6 + Math.random() * 1.8;
+      const info = this.zombies.nearestInfo(this.camera.position.x, this.camera.position.z, 26);
+      if (info) this.audio.groan(info.dist, info.type);
+    }
+    this.stepT -= dt;
+    if (this.stepT <= 0) {
+      this.stepT = 0.55 + Math.random() * 0.35;
+      const info = this.zombies.nearestInfo(this.camera.position.x, this.camera.position.z, 14);
+      if (info?.moving) this.audio.zombieStep(info.dist);
     }
 
     const base = 75 + (this.player.sprinting ? 6 : 0);

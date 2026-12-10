@@ -88,13 +88,18 @@ assert(!r.ok && /far/i.test(r.error), 'buying from across the pad is rejected');
 log('far buy rejected:', r.error);
 
 const smgPlate = PLATES.find(x => x.id === 'plate-smg');
-for (let step = 0; step < 80; step++) {
-  const dx = smgPlate.x + 1.2 - pos.x, dz = smgPlate.z - 1.2 - pos.z, d = Math.hypot(dx, dz);
-  if (d < 0.8) break;
-  pos.x += (dx / d) * Math.min(d, 0.9);
-  pos.z += (dz / d) * Math.min(d, 0.9);
-  await sleep(110);
-}
+// Walk to West Farmhouse east doorway (-50, 22), then inside to the SMG wall plate (-58.4, 22)
+const walkTo = async (tx, tz) => {
+  for (let step = 0; step < 120; step++) {
+    const dx = tx - pos.x, dz = tz - pos.z, d = Math.hypot(dx, dz);
+    if (d < 0.8) break;
+    pos.x += (dx / d) * Math.min(d, 0.9);
+    pos.z += (dz / d) * Math.min(d, 0.9);
+    await sleep(110);
+  }
+};
+await walkTo(-50, 22);
+await walkTo(smgPlate.x + 1.4, smgPlate.z);
 await sleep(250);
 r = await emit(a, 'world:wall-buy', { id: 'plate-smg' });
 assert(r.ok && r.kind === 'weapon', 'bought SMG: ' + JSON.stringify(r));

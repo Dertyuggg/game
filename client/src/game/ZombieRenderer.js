@@ -13,6 +13,7 @@ export class ZombieRenderer {
     this.scene = scene;
     this.live = new Map();
     this.free = [];
+    this.events = [];
     const g = {
       leg: new THREE.BoxGeometry(0.2, 0.55, 0.22),
       body: new THREE.BoxGeometry(0.6, 0.8, 0.3),
@@ -78,13 +79,17 @@ export class ZombieRenderer {
         item.root.position.set(x, y, z);
         item.root.rotation.set(0, yaw, 0);
         item.root.visible = true;
-        e = { item, x, z, yaw, phase: Math.random() * 6, dead: false, deadT: 0, attackT: -1, id };
+        e = { item, type, x, z, yaw, phase: Math.random() * 6, dead: false, deadT: 0, attackT: -1, id };
         this.live.set(id, e);
+        if (state !== 2) this.events.push({ kind: 'spawn', x, z });
       }
-      e.tx = x; e.tz = z; e.tyaw = yaw; e.hp = hp;
+      e.tx = x; e.tz = z; e.tyaw = yaw; e.hp = hp; e.type = type;
       const isAttacking = state === 1 || state === 4;
       const wasAttacking = e.state === 1 || e.state === 4;
-      if (isAttacking && !wasAttacking) e.attackT = 0;
+      if (isAttacking && !wasAttacking) {
+        e.attackT = 0;
+        this.events.push({ kind: 'attack', x, z });
+      }
       if (state === 2 && !e.dead) { e.dead = true; e.deadT = 0; }
       e.state = state;
     }
@@ -163,5 +168,22 @@ export class ZombieRenderer {
       if (d < bd) { bd = d; best = e; }
     }
     return best ? Math.sqrt(bd) : null;
+  }
+
+  nearestInfo(x, z, maxD) {
+    let best = null, bd = maxD * maxD;
+    for (const e of this.live.values()) {
+      if (e.dead) continue;
+      const d = (e.x - x) ** 2 + (e.z - z) ** 2;
+      if (d < bd) { bd = d; best = e; }
+    }
+    return best ? { dist: Math.sqrt(bd), type: best.type ?? 0, moving: best.state === 0 || best.state === 3 } : null;
+  }
+
+  consumeEvents() {
+    if (!this.events.length) return [];
+    const out = this.events;
+    this.events = [];
+    return out;
   }
 }

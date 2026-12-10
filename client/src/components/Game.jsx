@@ -7,7 +7,7 @@ import Settings from './Settings.jsx';
 const CONTROLS = [
   ['Move', 'W A S D'], ['Look', 'Mouse'], ['Jump', 'Space'], ['Sprint', 'Shift'],
   ['Crouch', 'Ctrl or C'], ['Shoot', 'Left click'], ['Aim', 'Right click'], ['Reload', 'R'],
-  ['Repair / Revive', 'Hold E'], ['Buy gun / ammo', 'Press E at crate'],
+  ['Repair / Revive', 'Hold E'], ['Buy gun / ammo', 'Press E in house'],
   ['Switch gun', '1 / 2 / Q'], ['Pause', 'Esc'],
 ];
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -216,7 +216,7 @@ export default function Game({ settings, onSettingsChange, ctx, roomCode, onLeav
           ) : (
             <section className="panel">
               <h2>The Open Plain — Generator Defense</h2>
-              <p>Defend the central generator across waves of zombies{roomCode ? ` (room ${roomCode})` : ''}. Hold E near the generator to repair it, or press E at supply crates around the pad to buy weapons and ammo.</p>
+              <p>Defend the central generator across waves of zombies{roomCode ? ` (room ${roomCode})` : ''}. Hold E near the generator to repair it, or explore the 4 houses across the plain to buy guns and ammo.</p>
               <ul className="controls">
                 {CONTROLS.map(([a, k]) => <li key={a}><span>{a}</span><kbd>{k}</kbd></li>)}
               </ul>

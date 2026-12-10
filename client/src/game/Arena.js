@@ -5,7 +5,8 @@ import {
   PLATES,
   SPAWNS,
   PAD_BARRIERS,
-  SHED,
+  HOUSES,
+  getHouseBoxes,
   CRATES,
   BARRELS,
   VEHICLES,
@@ -309,30 +310,25 @@ export function buildArena() {
     genParticles.push({ mesh: m, isSpark, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0 });
   }
 
-  // ---- Field Supply / Weapon Stations on Pad Corners ----
+  // ---- Wall Weapon Stations (spread across the 4 separate houses) ----
   const plateMats = [];
   PLATES.forEach(pl => {
     const yaw = Math.atan2(pl.nx, pl.nz);
     const holder = new THREE.Group();
-    holder.position.set(pl.x, 0, pl.z);
+    holder.position.set(pl.x, pl.y, pl.z);
     holder.rotation.y = yaw;
     group.add(holder);
 
-    const crateMesh = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.9, 1.15), mats.crate);
-    crateMesh.position.set(0, 0.45, 0);
-    holder.add(crateMesh);
-    raycastMeshes.push(crateMesh);
-
-    const stand = new THREE.Mesh(new THREE.BoxGeometry(1.72, 1.08, 0.08), mats.darkMetal);
-    stand.position.set(0, 1.35, -0.35);
-    stand.rotation.x = -0.18;
-    holder.add(stand);
-
-    const art = new THREE.MeshBasicMaterial({ map: plateTexture(pl.weapon), transparent: true, side: THREE.DoubleSide });
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.15, 0.06), new THREE.MeshLambertMaterial({ color: 0x15181d }));
+    panel.position.z = -0.03;
+    holder.add(panel);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.25, 0.04), mats.metal);
+    frame.position.z = -0.06;
+    holder.add(frame);
+    const art = new THREE.MeshBasicMaterial({ map: plateTexture(pl.weapon), transparent: true, depthWrite: false });
     plateMats.push(art);
     const face = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0), art);
-    face.position.set(0, 1.35, -0.3);
-    face.rotation.x = -0.18;
+    face.position.z = 0.02;
     holder.add(face);
   });
 
@@ -400,22 +396,61 @@ export function buildArena() {
     raycastMeshes.push(m);
   }
 
-  // ---- East Maintenance Area (Utility Shed, Crates, Barrels, Broken Fence) ----
-  const sy = terrainHeight(SHED.x, SHED.z);
-  const shedBack = new THREE.Mesh(new THREE.BoxGeometry(0.35, SHED.h, SHED.d), mats.metal);
-  shedBack.position.set(SHED.x + SHED.w / 2 - 0.175, sy + SHED.h / 2, SHED.z);
-  const shedSide = new THREE.Mesh(new THREE.BoxGeometry(SHED.w, SHED.h, 0.35), mats.metal);
-  shedSide.position.set(SHED.x, sy + SHED.h / 2, SHED.z - SHED.d / 2 + 0.175);
-  const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(SHED.w + 0.6, 0.22, SHED.d + 0.6), mats.rust);
-  shedRoof.position.set(SHED.x, sy + SHED.h + 0.1, SHED.z);
-  shedRoof.rotation.z = 0.05;
-  group.add(shedBack, shedSide, shedRoof);
-  raycastMeshes.push(shedBack, shedSide, shedRoof);
+  // ---- Four Walkable Houses across the Open Plain ----
+  const lanternMat = new THREE.MeshBasicMaterial({ color: 0xffc875 });
+  const woodFloorMat = new THREE.MeshLambertMaterial({ color: 0x524234 });
+  for (const h of HOUSES) {
+    const wallMat = new THREE.MeshLambertMaterial({ color: h.wallColor });
+    const roofMat = new THREE.MeshLambertMaterial({ color: h.roofColor });
 
-  for (const [px, pz] of [[-1, 1], [1, 1], [-1, -1]]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.25, SHED.h, 0.25), mats.darkMetal);
-    post.position.set(SHED.x + px * (SHED.w / 2 - 0.2), sy + SHED.h / 2, SHED.z + pz * (SHED.d / 2 - 0.2));
-    group.add(post);
+    // Level floor slab
+    const floorMesh = new THREE.Mesh(new THREE.BoxGeometry(h.w, 0.08, h.d), woodFloorMat);
+    floorMesh.position.set(h.x, 0.04, h.z);
+    group.add(floorMesh);
+    raycastMeshes.push(floorMesh);
+
+    // Walls matching server colliders
+    const { solid } = getHouseBoxes(h);
+    for (const b of solid) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(b.maxX - b.minX, b.maxY - b.minY, b.maxZ - b.minZ), wallMat);
+      m.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
+      group.add(m);
+      raycastMeshes.push(m);
+    }
+
+    // Low-poly pitched gable roof + ridge beam
+    const roofSlope = 0.42;
+    const halfSpan = (h.d + 0.9) / 2;
+    const slopeLen = halfSpan / Math.cos(roofSlope);
+    for (const dir of [-1, 1]) {
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(h.w + 0.9, 0.16, slopeLen), roofMat);
+      panel.position.set(h.x, h.h + Math.sin(roofSlope) * (halfSpan * 0.5) - 0.05, h.z + dir * halfSpan * 0.5);
+      panel.rotation.x = dir * roofSlope;
+      group.add(panel);
+      raycastMeshes.push(panel);
+    }
+    const peakH = h.h + Math.tan(roofSlope) * halfSpan;
+    const ridge = new THREE.Mesh(new THREE.BoxGeometry(h.w + 1.0, 0.18, 0.22), mats.darkMetal);
+    ridge.position.set(h.x, peakH - 0.02, h.z);
+    group.add(ridge);
+
+    // Warm doorway beacon strips above each door so houses are easy to spot across the field
+    for (const side of h.doors) {
+      const horiz = side === 'N' || side === 'S';
+      const lx = side === 'W' ? h.x - h.w / 2 - 0.06 : side === 'E' ? h.x + h.w / 2 + 0.06 : h.x;
+      const lz = side === 'N' ? h.z - h.d / 2 - 0.06 : side === 'S' ? h.z + h.d / 2 + 0.06 : h.z;
+      const lantern = new THREE.Mesh(
+        new THREE.BoxGeometry(horiz ? 0.9 : 0.14, 0.16, horiz ? 0.14 : 0.9),
+        lanternMat
+      );
+      lantern.position.set(lx, 2.7, lz);
+      group.add(lantern);
+    }
+
+    // Subtle interior ceiling strip
+    const innerBulb = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.35), lanternMat);
+    innerBulb.position.set(h.x, h.h - 0.08, h.z);
+    group.add(innerBulb);
   }
 
   for (const c of CRATES) {

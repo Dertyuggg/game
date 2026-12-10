@@ -9,8 +9,8 @@ export default function MainMenu({ name, setName, busy, error, onCreate, onJoin,
     <section className="menu">
       <header>
         <h1>Our Little Arena</h1>
-        <p className="sub">Solo or 2-player co-op. One world. Endless waves.</p>
-        <p className="tag">Some worlds are worth surviving together.</p>
+        <p className="sub">HIII BETSYYY</p>
+        <p className="tag">HELLOOOO</p>
       </header>
 
       <label className="field">
@@ -20,7 +20,7 @@ export default function MainMenu({ name, setName, busy, error, onCreate, onJoin,
 
       {mode === 'root' && (
         <nav className="stack">
-          <button className="btn primary" disabled={busy} onClick={onCreate}>Play together</button>
+
           <button className="btn" disabled={busy} onClick={onCreate}>Create private room</button>
           <button className="btn" disabled={busy} onClick={() => setMode('join')}>Join room</button>
           <button className="btn" onClick={onSettings}>Settings</button>

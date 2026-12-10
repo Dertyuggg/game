@@ -6,6 +6,10 @@ export class AudioManager {
     this.effects = 0.8;
     this.noise = null;
     this.lastGroan = 0;
+    this.lastSpawn = 0;
+    this.lastAttack = 0;
+    this.lastStep = 0;
+    this.lastDeath = 0;
     this.lastAlarm = 0;
     this.lastHum = 0;
   }
@@ -61,7 +65,7 @@ export class AudioManager {
   empty() { const v = this._ok(); if (v) this._tone(900, 700, 0.04, 0.25 * v, 'square'); }
   reload() { const v = this._ok(); if (!v) return; this._tone(500, 300, 0.05, 0.25 * v, 'square'); this._tone(700, 500, 0.05, 0.25 * v, 'square', 0.9); }
   hit(head) { const v = this._ok(); if (v) this._tone(head ? 1300 : 800, head ? 900 : 500, 0.06, 0.3 * v, 'triangle'); }
-  kill() { const v = this._ok(); if (v) this._tone(300, 90, 0.18, 0.35 * v, 'sawtooth'); }
+  kill() { const v = this._ok(); if (v) this._tone(260, 85, 0.16, 0.22 * v, 'sawtooth'); }
   hurt() { const v = this._ok(); if (!v) return; this._burst(0.25, 900, 120, 0.7 * v); this._tone(110, 60, 0.25, 0.6 * v); }
   buy() { const v = this._ok(); if (!v) return; this._tone(880, 1320, 0.09, 0.3 * v, 'triangle'); this._tone(1320, 1760, 0.14, 0.3 * v, 'triangle', 0.09); }
   denied() { const v = this._ok(); if (v) this._tone(200, 140, 0.18, 0.35 * v, 'sawtooth'); }
@@ -101,11 +105,52 @@ export class AudioManager {
     const v = this._ok(Math.max(0.03, (1 - dist / 18) * 0.14)); if (!v) return;
     this._tone(60, 58, 0.9, 0.22 * v, 'sine');
   }
-  groan(near) {
-    const now = performance.now(); if (now - this.lastGroan < 700) return; this.lastGroan = now;
-    const v = this._ok(Math.max(0.1, 1 - near / 22)); if (!v) return;
-    const base = 70 + Math.random() * 40;
-    this._tone(base * 1.6, base, 0.7, 0.35 * v, 'sawtooth'); this._burst(0.6, 500, 120, 0.25 * v, 'bandpass');
+  groan(near, type = 0) {
+    const now = performance.now();
+    if (now - this.lastGroan < 1100) return;
+    this.lastGroan = now;
+    const v = this._ok(Math.max(0.05, 1 - near / 26));
+    if (!v) return;
+    const base = type === 2 ? 52 + Math.random() * 18 : type === 1 ? 95 + Math.random() * 30 : 70 + Math.random() * 28;
+    this._tone(base * 1.45, base, 0.65, 0.2 * v, 'sawtooth');
+    this._burst(0.55, 420, 110, 0.14 * v, 'bandpass');
+  }
+  zombieSpawn(dist) {
+    const now = performance.now();
+    if (now - this.lastSpawn < 2600) return;
+    this.lastSpawn = now;
+    const v = this._ok(Math.max(0.05, 1 - dist / 95));
+    if (!v) return;
+    const base = 58 + Math.random() * 22;
+    this._tone(base * 1.25, base * 0.85, 0.8, 0.13 * v, 'sawtooth');
+    this._burst(0.65, 360, 90, 0.1 * v, 'lowpass');
+  }
+  zombieAttack(dist) {
+    const now = performance.now();
+    if (now - this.lastAttack < 900) return;
+    this.lastAttack = now;
+    const v = this._ok(Math.max(0.06, 1 - dist / 24));
+    if (!v) return;
+    this._tone(190 + Math.random() * 40, 85, 0.22, 0.17 * v, 'sawtooth');
+    this._burst(0.16, 850, 220, 0.14 * v, 'bandpass');
+  }
+  zombieStep(dist) {
+    if (dist > 14) return;
+    const now = performance.now();
+    if (now - this.lastStep < 550) return;
+    this.lastStep = now;
+    const v = this._ok(Math.max(0.04, 1 - dist / 14));
+    if (!v) return;
+    this._burst(0.08, 280, 90, 0.08 * v, 'lowpass');
+  }
+  zombieDeath(dist) {
+    const now = performance.now();
+    if (now - this.lastDeath < 450) return;
+    this.lastDeath = now;
+    const v = this._ok(Math.max(0.06, 1 - dist / 35));
+    if (!v) return;
+    this._tone(160, 52, 0.45, 0.16 * v, 'triangle');
+    this._burst(0.32, 480, 120, 0.1 * v, 'lowpass');
   }
   close() { try { this.ctx?.close(); } catch {} }
 }
