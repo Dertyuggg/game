@@ -78,6 +78,9 @@ export function attachSockets(httpServer, roomManager) {
       if (session) leaveRoom();
       attach(room, player);
       reply({ ok: true, token: player.token, playerId: player.id, room: room.toPublic() });
+      if (room.status === 'in-match' && room.match) {
+        socket.emit('match:snapshot', room.match.snapshot());
+      }
       broadcast(room);
     });
 
@@ -119,6 +122,10 @@ export function attachSockets(httpServer, roomManager) {
     gameOn('weapon:reload', 5, (_r, m, id) => m.onReload(id));
     gameOn('weapon:switch', 10, (_r, m, id, d) => m.onSwitch(id, d));
     gameOn('world:wall-buy', 6, (_r, m, id, d, reply) => reply(m.onBuy(id, d)));
+    gameOn('generator:repair:start', 10, (_r, m, id, _d, reply) => reply(m.startRepair(id)));
+    gameOn('generator:repair:cancel', 15, (_r, m, id) => m.cancelRepair(id));
+    gameOn('player:revive:start', 10, (_r, m, id, _d, reply) => reply(m.startRevive(id)));
+    gameOn('player:revive:cancel', 15, (_r, m, id) => m.cancelRevive(id));
     gameOn('match:rematch', 2, (room, m, _id, _d, reply) => {
       if (m.phase !== 'ended') return reply({ ok: false, error: 'The match is still running.' });
       room.resetToLobby(); broadcast(room); reply({ ok: true });
@@ -132,6 +139,8 @@ export function attachSockets(httpServer, roomManager) {
       const player = room?.players.find(p => p.id === session.playerId);
       if (!room || !player || player.socketId !== socket.id) return;
       player.connected = false; player.ready = false;
+      room.match?.cancelRepair(player.id);
+      room.match?.cancelRevive(player.id);
       broadcast(room);
       // Grace period so a refresh or network blip can reconnect with its token
       player.dropTimer = setTimeout(() => {

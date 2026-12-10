@@ -1,23 +1,32 @@
 import * as THREE from 'three';
-import { ARENA } from './Arena.js';
+import { terrainHeight } from '../config/map.js';
 
-const RADIUS = 0.35, BODY_H = 1.7, STEP = 0.35, GRAVITY = 20, JUMP = 7;
-const SPEED = { walk: 4.5, sprint: 7, crouch: 2.5 };
+const RADIUS = 0.35, BODY_H = 1.7, STEP = 0.35, GRAVITY = 20, JUMP = 7.2;
+const SPEED = { walk: 5.5, sprint: 8.5, crouch: 3.0 };
 
 export class PlayerController {
   constructor(camera, colliders, spawn) {
-    this.camera = camera; this.colliders = colliders;
-    this.pos = new THREE.Vector3(spawn.x, 0, spawn.z);
+    this.camera = camera;
+    this.colliders = colliders;
+    const sy = terrainHeight(spawn.x, spawn.z);
+    this.pos = new THREE.Vector3(spawn.x, sy, spawn.z);
     this.vel = new THREE.Vector3();
-    this.yaw = spawn.yaw; this.pitch = 0;
-    this.down = false; this.eyeH = 1.65; this.shake = 0;
-    this.onGround = true; this.crouchT = 0; this.bobTime = 0; this.speedXZ = 0; this.sprinting = false;
+    this.yaw = spawn.yaw;
+    this.pitch = 0;
+    this.down = false;
+    this.eyeH = 1.65;
+    this.shake = 0;
+    this.onGround = true;
+    this.crouchT = 0;
+    this.bobTime = 0;
+    this.speedXZ = 0;
+    this.sprinting = false;
     camera.rotation.order = 'YXZ';
   }
 
-  // Highest surface under the player that they can stand on
+  // Highest surface under the player that they can stand on (terrain + solid colliders)
   groundAt(x, z, feetY) {
-    let g = 0;
+    let g = terrainHeight(x, z);
     for (const b of this.colliders) {
       if (b.maxY <= feetY + STEP && b.maxY > g &&
           x > b.minX - RADIUS * 0.6 && x < b.maxX + RADIUS * 0.6 &&
@@ -38,7 +47,8 @@ export class PlayerController {
   }
 
   teleport(x, y, z, yaw) {
-    this.pos.set(x, y, z); this.vel.set(0, 0, 0);
+    this.pos.set(x, y, z);
+    this.vel.set(0, 0, 0);
     if (typeof yaw === 'number') { this.yaw = yaw; this.pitch = 0; }
   }
   addShake(a) { this.shake = Math.min(1, this.shake + a); }
@@ -69,7 +79,6 @@ export class PlayerController {
     this.sprinting = active && !crouching && !ads && fwd > 0 && (k.has('ShiftLeft') || k.has('ShiftRight'));
     const speed = crouching ? SPEED.crouch : this.sprinting ? SPEED.sprint : SPEED.walk;
 
-    // Wish direction in world space
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     let wx = side * cos - fwd * sin, wz = -side * sin - fwd * cos;
     const len = Math.hypot(wx, wz);
@@ -81,19 +90,27 @@ export class PlayerController {
     if (wantJump && this.onGround && !crouching) { this.vel.y = JUMP; this.onGround = false; }
     this.vel.y -= GRAVITY * dt;
 
-    // Horizontal: resolve each axis separately so players slide along walls
+    // Horizontal: resolve each axis separately so players slide along walls/props
     const nx = this.pos.x + this.vel.x * dt;
     if (this.blocked(nx, this.pos.z, this.pos.y)) this.vel.x = 0; else this.pos.x = nx;
     const nz = this.pos.z + this.vel.z * dt;
     if (this.blocked(this.pos.x, nz, this.pos.y)) this.vel.z = 0; else this.pos.z = nz;
 
-    // Vertical
+    // Vertical: follow terrain elevation and collider tops smoothly
     const prevY = this.pos.y;
     this.pos.y += this.vel.y * dt;
     const ground = this.groundAt(this.pos.x, this.pos.z, prevY);
-    if (this.pos.y <= ground && this.vel.y <= 0) { this.pos.y = ground; this.vel.y = 0; this.onGround = true; }
-    else this.onGround = false;
-    if (this.pos.y + BODY_H > ARENA.H - 0.05 && this.vel.y > 0) { this.pos.y = ARENA.H - 0.05 - BODY_H; this.vel.y = 0; }
+    if (this.pos.y <= ground && this.vel.y <= 0) {
+      this.pos.y = ground;
+      this.vel.y = 0;
+      this.onGround = true;
+    } else if (this.onGround && this.vel.y <= 0 && this.pos.y - ground < 0.25 && !wantJump) {
+      // Stick to downward slopes smoothly when walking downhill
+      this.pos.y = ground;
+      this.vel.y = 0;
+    } else {
+      this.onGround = false;
+    }
 
     this.speedXZ = Math.hypot(this.vel.x, this.vel.z);
     if (this.onGround && this.speedXZ > 0.5) this.bobTime += dt * this.speedXZ * 1.6;
@@ -103,7 +120,11 @@ export class PlayerController {
     this.eyeH += (targetEye - this.eyeH) * Math.min(1, dt * 10);
     this.shake = Math.max(0, this.shake - dt * 2.2);
     const sh = this.shake * this.shake * 0.05;
-    this.camera.position.set(this.pos.x + (Math.random() - 0.5) * sh, this.pos.y + this.eyeH + bob + (Math.random() - 0.5) * sh, this.pos.z);
-    this.camera.rotation.set(this.pitch + (this.down ? 0 : 0), this.yaw, this.down ? 0.25 : 0);
+    this.camera.position.set(
+      this.pos.x + (Math.random() - 0.5) * sh,
+      this.pos.y + this.eyeH + bob + (Math.random() - 0.5) * sh,
+      this.pos.z
+    );
+    this.camera.rotation.set(this.pitch, this.yaw, this.down ? 0.25 : 0);
   }
 }

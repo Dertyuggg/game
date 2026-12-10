@@ -1,6 +1,14 @@
 // Original synthesized sound effects (no audio files). The game stays fully playable with audio off.
 export class AudioManager {
-  constructor() { this.ctx = null; this.master = 0.8; this.effects = 0.8; this.noise = null; this.lastGroan = 0; }
+  constructor() {
+    this.ctx = null;
+    this.master = 0.8;
+    this.effects = 0.8;
+    this.noise = null;
+    this.lastGroan = 0;
+    this.lastAlarm = 0;
+    this.lastHum = 0;
+  }
   setVolumes({ master, effects }) { this.master = master; this.effects = effects; }
   get volume() { return this.master * this.effects; }
 
@@ -58,9 +66,44 @@ export class AudioManager {
   buy() { const v = this._ok(); if (!v) return; this._tone(880, 1320, 0.09, 0.3 * v, 'triangle'); this._tone(1320, 1760, 0.14, 0.3 * v, 'triangle', 0.09); }
   denied() { const v = this._ok(); if (v) this._tone(200, 140, 0.18, 0.35 * v, 'sawtooth'); }
   round() { const v = this._ok(); if (!v) return; this._tone(110, 110, 0.9, 0.5 * v, 'sawtooth'); this._tone(165, 160, 0.9, 0.35 * v, 'sawtooth', 0.15); this._burst(0.9, 600, 80, 0.3 * v); }
+  roundClear() { const v = this._ok(); if (!v) return; this._tone(440, 554, 0.18, 0.28 * v, 'triangle'); this._tone(554, 659, 0.28, 0.3 * v, 'triangle', 0.14); }
+  revive() { const v = this._ok(); if (!v) return; this._tone(523, 659, 0.14, 0.3 * v, 'triangle'); this._tone(659, 784, 0.22, 0.32 * v, 'triangle', 0.12); }
+
+  genHit(dist = 10) {
+    const v = this._ok(Math.max(0.18, 1 - dist / 45)); if (!v) return;
+    this._burst(0.14, 1800, 260, 0.45 * v);
+    this._tone(140, 55, 0.16, 0.4 * v, 'square');
+  }
+  genAlarm(critical = false) {
+    const now = performance.now();
+    if (now - this.lastAlarm < (critical ? 1400 : 2800)) return;
+    this.lastAlarm = now;
+    const v = this._ok(critical ? 0.5 : 0.32); if (!v) return;
+    this._tone(critical ? 880 : 620, critical ? 660 : 480, 0.18, 0.35 * v, 'sawtooth');
+    if (critical) this._tone(880, 660, 0.18, 0.35 * v, 'sawtooth', 0.24);
+  }
+  genRepair() {
+    const v = this._ok(); if (!v) return;
+    this._tone(330, 440, 0.16, 0.3 * v, 'triangle');
+    this._tone(440, 660, 0.24, 0.35 * v, 'triangle', 0.12);
+    this._tone(660, 880, 0.28, 0.3 * v, 'sine', 0.26);
+  }
+  genDestroyed() {
+    const v = this._ok(); if (!v) return;
+    this._burst(0.85, 1400, 60, 0.7 * v);
+    this._tone(220, 42, 0.9, 0.6 * v, 'sawtooth');
+  }
+  genHum(dist) {
+    if (dist > 18) return;
+    const now = performance.now();
+    if (now - this.lastHum < 1400) return;
+    this.lastHum = now;
+    const v = this._ok(Math.max(0.03, (1 - dist / 18) * 0.14)); if (!v) return;
+    this._tone(60, 58, 0.9, 0.22 * v, 'sine');
+  }
   groan(near) {
     const now = performance.now(); if (now - this.lastGroan < 700) return; this.lastGroan = now;
-    const v = this._ok(Math.max(0.1, 1 - near / 14)); if (!v) return;
+    const v = this._ok(Math.max(0.1, 1 - near / 22)); if (!v) return;
     const base = 70 + Math.random() * 40;
     this._tone(base * 1.6, base, 0.7, 0.35 * v, 'sawtooth'); this._burst(0.6, 500, 120, 0.25 * v, 'bandpass');
   }

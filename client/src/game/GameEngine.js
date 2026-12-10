@@ -7,25 +7,50 @@ import { RemotePlayer } from './RemotePlayer.js';
 import { Effects } from './Effects.js';
 import { AudioManager } from './AudioManager.js';
 import { WEAPONS } from '../config/weapons.js';
-import { PLATES, PLATE_RANGE } from '../config/map.js';
+import { PLATES, PLATE_RANGE, GENERATOR } from '../config/map.js';
 import { GameNet } from '../multiplayer/GameNet.js';
 
-// Low is the default: tuned for older Macs with integrated graphics.
 const QUALITY = {
   low:    { pixelRatio: () => 0.75, lights: 1, antialias: false },
   medium: { pixelRatio: () => Math.min(window.devicePixelRatio || 1, 1), lights: 2, antialias: false },
   high:   { pixelRatio: () => Math.min(window.devicePixelRatio || 1, 1.5), lights: 3, antialias: true },
 };
-const BG = 0x0a0d12;
+const BG = 0x5c6d7e;
 
 export class GameEngine {
   constructor(container, settings, callbacks, ctx) {
-    this.container = container; this.cb = callbacks; this.settings = settings; this.ctx = ctx;
-    this.myId = ctx.myId; this.mateId = ctx.mateId; this.socket = ctx.socket; this.net = GameNet;
-    this.input = { keys: new Set(), fire: false, firePressed: false, ads: false, reloadPressed: false, interactPressed: false, switchTo: null, switchToggle: false };
-    this.locked = false; this.running = false; this.time = 0;
-    this.frames = 0; this.fpsClock = 0; this.fps = 0; this.hudClock = 0; this.sendClock = 0; this.groanT = 3;
-    this.snap = null; this.me = null; this.mate = null; this.prevPts = null; this.prompt = null; this.ended = false;
+    this.container = container;
+    this.cb = callbacks;
+    this.settings = settings;
+    this.ctx = ctx;
+    this.myId = ctx.myId;
+    this.mateId = ctx.mateId;
+    this.socket = ctx.socket;
+    this.net = GameNet;
+    this.input = {
+      keys: new Set(),
+      fire: false, firePressed: false, ads: false,
+      reloadPressed: false, interactPressed: false,
+      switchTo: null, switchToggle: false,
+    };
+    this.locked = false;
+    this.running = false;
+    this.time = 0;
+    this.frames = 0;
+    this.fpsClock = 0;
+    this.fps = 0;
+    this.hudClock = 0;
+    this.sendClock = 0;
+    this.groanT = 3;
+    this.snap = null;
+    this.me = null;
+    this.mate = null;
+    this.prevPts = null;
+    this.prompt = null;
+    this.ended = false;
+    this.holdingRepair = false;
+    this.holdingRevive = false;
+    this.prevGenStatus = 'ONLINE';
 
     const q = QUALITY[settings.graphics] || QUALITY.low;
     try {
@@ -37,8 +62,8 @@ export class GameEngine {
     container.appendChild(this.canvas);
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(BG, 0.035);
-    this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 80);
+    this.scene.fog = new THREE.Fog(BG, 70, 260);
+    this.camera = new THREE.PerspectiveCamera(75, 1, 0.05, 480);
     this.scene.add(this.camera);
 
     this.arena = buildArena();
@@ -66,6 +91,7 @@ export class GameEngine {
     const q = QUALITY[s.graphics] || QUALITY.low;
     this.renderer.setPixelRatio(q.pixelRatio());
     this.arena.lights.forEach((l, i) => { l.light.visible = i < q.lights; });
+    this.arena.applyQuality?.(s.graphics);
     this.audio.setVolumes({ master: s.master, effects: s.effects });
     this.resize();
   }
@@ -90,7 +116,10 @@ export class GameEngine {
       if (e.code === 'Digit2') this.input.switchTo = 1;
       if (e.code === 'KeyQ') this.input.switchToggle = true;
     };
-    this.onKeyUp = e => this.input.keys.delete(e.code);
+    this.onKeyUp = e => {
+      this.input.keys.delete(e.code);
+      if (e.code === 'KeyE') this.cancelHoldInteractions();
+    };
     this.onMouseDown = e => {
       if (!this.locked) return;
       if (e.button === 0) { this.input.fire = true; this.input.firePressed = true; this.audio.ensure(); }
@@ -124,21 +153,77 @@ export class GameEngine {
       'fx:hit': d => this.onFxHit(d),
       'fx:shot': d => this.onFxShot(d),
       'player:damage': d => this.onDamage(d),
-      'player:down': d => { if (d.id !== this.myId) this.cb.onNotice?.(`${d.name} is down!`); else this.cb.onNotice?.("You're down. Hold on until the next round."); },
+      'player:down': d => {
+        if (d.id === this.myId) {
+          this.cancelHoldInteractions();
+          this.cb.onNotice?.("You're down! Call your teammate or hold on until next round.");
+        } else {
+          this.cb.onNotice?.(`PLAYER DOWN: ${d.name}`);
+        }
+      },
+      'player:revived': d => {
+        this.audio.revive();
+        this.cb.onNotice?.(d.id === this.myId ? `Revived by ${d.byName}!` : `${d.name} revived!`);
+      },
       'player:respawn': d => this.onRespawn(d),
-      'round:start': d => { this.audio.round(); this.cb.onAnnounce?.(d); },
-      'round:complete': d => this.cb.onNotice?.(`Another round survived. Still on the same team. +${d.bonus}`),
-      'match:end': d => { this.ended = true; if (document.pointerLockElement === this.canvas) document.exitPointerLock(); this.cb.onMatchEnd?.(d); },
+      'generator:state': d => this.onGeneratorState(d),
+      'generator:hit': () => {
+        this.arena.triggerGenHit();
+        const dist = Math.hypot(this.player.pos.x - GENERATOR.x, this.player.pos.z - GENERATOR.z);
+        this.audio.genHit(dist);
+      },
+      'generator:repaired': d => {
+        this.audio.genRepair();
+        this.holdingRepair = false;
+        this.cb.onNotice?.(`GENERATOR REPAIRED (+${d.healed} HP)`);
+      },
+      'round:start': d => {
+        this.audio.round();
+        this.cb.onAnnounce?.(d);
+        this.cb.onNotice?.(`ROUND ${d.round} INCOMING`);
+      },
+      'round:complete': d => {
+        this.audio.roundClear();
+        this.cb.onNotice?.(`ROUND CLEARED! +${d.bonus} PTS`);
+      },
+      'match:end': d => {
+        this.ended = true;
+        this.cancelHoldInteractions();
+        if (d.reason === 'generator') this.audio.genDestroyed();
+        if (document.pointerLockElement === this.canvas) document.exitPointerLock();
+        this.cb.onMatchEnd?.(d);
+      },
     };
     for (const [ev, fn] of Object.entries(this.handlers)) this.socket.on(ev, fn);
   }
 
+  onGeneratorState(d) {
+    if (!d) return;
+    if (d.status === 'UNDER_ATTACK' && d.prev === 'ONLINE') {
+      this.cb.onNotice?.('GENERATOR UNDER ATTACK');
+      this.audio.genAlarm(false);
+    } else if (d.status === 'CRITICAL' && d.prev !== 'CRITICAL') {
+      this.cb.onNotice?.('GENERATOR CRITICAL!');
+      this.audio.genAlarm(true);
+    } else if (d.status === 'DESTROYED') {
+      this.cb.onNotice?.('GENERATOR DESTROYED');
+      this.audio.genDestroyed();
+    }
+    this.prevGenStatus = d.status;
+  }
+
   onSnapshot(s) {
     this.snap = s;
-    const me = s.p.find(p => p.id === this.myId), mate = s.p.find(p => p.id === this.mateId);
-    this.me = me; this.mate = mate;
+    const me = s.p.find(p => p.id === this.myId);
+    const mate = s.p.find(p => p.id === this.mateId);
+    this.me = me;
+    this.mate = mate;
     this.zombies.sync(s.z);
-    if (mate && mate.c) this.remote.setState(mate); else this.remote.root.visible = false;
+    if (s.gen) this.arena.syncGenerator(s.gen);
+
+    if (mate && mate.c) this.remote.setState(mate);
+    else this.remote.root.visible = false;
+
     if (me) {
       this.weapon.applyServer(me, this.weapon.time);
       this.player.down = me.st === 'down';
@@ -150,7 +235,8 @@ export class GameEngine {
   onFxHit(d) {
     if (d.by === this.myId) {
       this.cb.onHit?.({ head: d.h, killed: d.k });
-      this.audio.hit(d.h); if (d.k) this.audio.kill();
+      this.audio.hit(d.h);
+      if (d.k) this.audio.kill();
     } else {
       this.effects.spark(new THREE.Vector3(d.p[0], d.p[1], d.p[2]), 'blood');
       if (d.k) this.audio.kill();
@@ -159,15 +245,18 @@ export class GameEngine {
 
   onFxShot(d) {
     if (d.by === this.myId) return;
-    const from = new THREE.Vector3(d.o[0], d.o[1] - 0.25, d.o[2]), to = new THREE.Vector3(d.e[0], d.e[1], d.e[2]);
+    const from = new THREE.Vector3(d.o[0], d.o[1] - 0.25, d.o[2]);
+    const to = new THREE.Vector3(d.e[0], d.e[1], d.e[2]);
     this.effects.tracer(from, to);
     const dist = from.distanceTo(this.camera.position);
-    this.audio.shot(WEAPONS[d.w]?.sound, Math.max(0.15, 0.6 - dist / 30));
+    this.audio.shot(WEAPONS[d.w]?.sound, Math.max(0.1, 0.65 - dist / 85));
   }
 
   onDamage(d) {
     if (d.id !== this.myId) return;
-    this.player.addShake(0.6); this.audio.hurt(); this.cb.onDamage?.(d.amt);
+    this.player.addShake(0.6);
+    this.audio.hurt();
+    this.cb.onDamage?.(d.amt);
   }
 
   onRespawn(d) {
@@ -176,10 +265,24 @@ export class GameEngine {
     if (!d.silent) this.cb.onNotice?.("You're back in the fight.");
   }
 
+  cancelHoldInteractions() {
+    if (this.holdingRepair) {
+      this.holdingRepair = false;
+      this.net.repairCancel();
+    }
+    if (this.holdingRevive) {
+      this.holdingRevive = false;
+      this.net.reviveCancel();
+    }
+  }
+
   clearInput() {
     const i = this.input;
-    i.keys.clear(); i.fire = false; i.firePressed = false; i.ads = false; i.reloadPressed = false;
-    i.interactPressed = false; i.switchTo = null; i.switchToggle = false;
+    i.keys.clear();
+    i.fire = false; i.firePressed = false; i.ads = false;
+    i.reloadPressed = false; i.interactPressed = false;
+    i.switchTo = null; i.switchToggle = false;
+    this.cancelHoldInteractions();
   }
 
   lock() {
@@ -187,7 +290,8 @@ export class GameEngine {
   }
 
   start() {
-    this.running = true; this.last = performance.now();
+    this.running = true;
+    this.last = performance.now();
     const loop = now => {
       if (!this.running) return;
       this.raf = requestAnimationFrame(loop);
@@ -199,61 +303,160 @@ export class GameEngine {
     this.raf = requestAnimationFrame(loop);
   }
 
-  /* ---------- per frame ---------- */
+  /* ---------- per frame interactions ---------- */
   findPrompt() {
+    const px = this.player.pos.x, pz = this.player.pos.z;
+    const gen = this.snap?.gen;
+
+    // 1. Teammate revive priority
+    if (this.mate && this.mate.c && this.mate.st === 'down') {
+      const md = Math.hypot(this.mate.x - px, this.mate.z - pz);
+      if (md <= 3.2) {
+        const prog = this.me?.rv ?? 0;
+        return {
+          kind: 'revive',
+          text: this.holdingRevive ? `Reviving ${this.ctx.mateName}...` : `Hold E to Revive ${this.ctx.mateName}`,
+          affordable: true,
+          progress: this.holdingRevive ? prog : 0,
+        };
+      }
+    }
+
+    // 2. Generator repair prompt
+    const gd = Math.hypot(px - GENERATOR.x, pz - GENERATOR.z);
+    if (gd <= GENERATOR.repairRange && gen) {
+      if (gen.hp >= gen.max) {
+        return { kind: 'gen_info', text: 'Generator at full health', affordable: true, progress: 0 };
+      }
+      if (gen.cd > 0) {
+        return { kind: 'gen_info', text: `Repair on cooldown (${Math.ceil(gen.cd)}s)`, affordable: false, progress: 0 };
+      }
+      if (gen.rb && gen.rb !== this.myId) {
+        return { kind: 'gen_info', text: `${this.ctx.mateName} is repairing the generator`, affordable: true, progress: gen.rp };
+      }
+      return {
+        kind: 'repair',
+        text: this.holdingRepair ? 'Repairing generator...' : 'Hold E to Repair Generator (+150 HP)',
+        affordable: true,
+        progress: this.holdingRepair ? (gen.rp || 0.02) : 0,
+      };
+    }
+
+    // 3. Field weapon supply stations
     const cam = this.camera.position, pts = this.me?.pts ?? 0;
     const fx = -Math.sin(this.player.yaw), fz = -Math.cos(this.player.yaw);
     let best = null, bd = PLATE_RANGE;
     for (const pl of PLATES) {
       const dx = pl.x - cam.x, dz = pl.z - cam.z, d = Math.hypot(dx, dz);
-      if (d > bd || (dx * fx + dz * fz) / (d || 1) < 0.3) continue;
-      bd = d; best = pl;
+      if (d > bd || (dx * fx + dz * fz) / (d || 1) < 0.25) continue;
+      bd = d;
+      best = pl;
     }
     if (!best) return null;
     const def = WEAPONS[best.weapon];
     const own = this.weapon.slots.find(s => s && s.id === def.id);
     if (own) {
       const full = own.reserve >= def.reserveMax && own.mag >= def.magSize;
-      return { plate: best, text: full ? `${def.name}: ammo full` : `Press E: ${def.name} ammo (${def.ammoPrice})`, affordable: !full && pts >= def.ammoPrice };
+      return {
+        kind: 'buy',
+        plate: best,
+        text: full ? `${def.name}: ammo full` : `Press E: ${def.name} ammo (${def.ammoPrice})`,
+        affordable: !full && pts >= def.ammoPrice,
+        progress: 0,
+      };
     }
-    return { plate: best, text: `Press E: buy ${def.name} (${def.price})`, affordable: pts >= def.price };
+    return {
+      kind: 'buy',
+      plate: best,
+      text: `Press E: buy ${def.name} (${def.price})`,
+      affordable: pts >= def.price,
+      progress: 0,
+    };
   }
 
   async tryBuy(plateId) {
     const res = await this.net.buy(plateId);
-    if (res.ok) { this.audio.buy(); this.cb.onNotice?.(res.kind === 'ammo' ? 'Ammo refilled.' : `${WEAPONS[res.weapon].name} purchased.`); }
-    else { this.audio.denied(); this.cb.onNotice?.(res.error || 'Cannot buy that.'); }
+    if (res.ok) {
+      this.audio.buy();
+      this.cb.onNotice?.(res.kind === 'ammo' ? 'Ammo refilled.' : `${WEAPONS[res.weapon].name} purchased.`);
+    } else {
+      this.audio.denied();
+      this.cb.onNotice?.(res.error || 'Cannot buy that.');
+    }
+  }
+
+  async tryRepairStart() {
+    if (this.holdingRepair) return;
+    this.holdingRepair = true;
+    const res = await this.net.repairStart();
+    if (!res.ok) {
+      this.holdingRepair = false;
+      if (res.error) this.audio.denied();
+    }
+  }
+
+  async tryReviveStart() {
+    if (this.holdingRevive) return;
+    this.holdingRevive = true;
+    const res = await this.net.reviveStart();
+    if (!res.ok) this.holdingRevive = false;
   }
 
   update(dt) {
     this.time += dt;
     const down = this.me?.st === 'down';
     const active = this.locked && !down && !this.ended;
-    const ads = this.weapon.adsT > 0.5;
+    const holdingInteract = active && this.input.keys.has('KeyE');
+    const ads = this.weapon.adsT > 0.5 && !this.holdingRepair && !this.holdingRevive;
+
     this.player.update(dt, this.input, active, ads);
-    this.weapon.update(dt, this.input, active);
-    this.zombies.update(dt);
-    this.remote.update(dt);
-    this.effects.update(dt);
-    this.arena.update(this.time);
 
     this.prompt = active ? this.findPrompt() : null;
+
+    // Manage hold-to-repair / hold-to-revive lifecycle
+    if (!holdingInteract || !active) {
+      this.cancelHoldInteractions();
+    } else if (this.prompt?.kind === 'revive') {
+      if (this.holdingRepair) { this.holdingRepair = false; this.net.repairCancel(); }
+      if (!this.holdingRevive) this.tryReviveStart();
+    } else if (this.prompt?.kind === 'repair') {
+      if (this.holdingRevive) { this.holdingRevive = false; this.net.reviveCancel(); }
+      if (!this.holdingRepair) this.tryRepairStart();
+    } else {
+      this.cancelHoldInteractions();
+    }
+
     if (this.input.interactPressed) {
-      if (active && this.prompt) this.tryBuy(this.prompt.plate.id);
+      if (active && this.prompt?.kind === 'buy') this.tryBuy(this.prompt.plate.id);
       this.input.interactPressed = false;
     }
 
-    // Tell the server where we are (20 times a second)
+    const canShoot = active && !this.holdingRepair && !this.holdingRevive;
+    this.weapon.update(dt, this.input, canShoot);
+    this.zombies.update(dt);
+    this.remote.update(dt);
+    this.effects.update(dt);
+    this.arena.update(this.time, dt);
+
+    // Periodic ambient audio (generator hum + critical warning + nearby zombie groans)
+    const genDist = Math.hypot(this.player.pos.x - GENERATOR.x, this.player.pos.z - GENERATOR.z);
+    if (this.snap?.gen?.st !== 'DESTROYED') this.audio.genHum(genDist);
+    if (this.snap?.gen?.st === 'CRITICAL') this.audio.genAlarm(true);
+
+    // Send local position to server (20 Hz)
     this.sendClock += dt;
     if (this.sendClock >= 0.05 && this.snap && this.me?.st === 'alive' && !this.ended) {
       this.sendClock = 0;
-      this.net.sendInput({ x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z, yaw: this.player.yaw, pitch: this.player.pitch });
+      this.net.sendInput({
+        x: this.player.pos.x, y: this.player.pos.y, z: this.player.pos.z,
+        yaw: this.player.yaw, pitch: this.player.pitch,
+      });
     }
 
     this.groanT -= dt;
     if (this.groanT <= 0) {
       this.groanT = 1.2 + Math.random() * 1.8;
-      const d = this.zombies.nearest(this.camera.position.x, this.camera.position.z, 14);
+      const d = this.zombies.nearest(this.camera.position.x, this.camera.position.z, 22);
       if (d !== null) this.audio.groan(d);
     }
 
@@ -264,26 +467,69 @@ export class GameEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    this.frames++; this.fpsClock += dt; this.hudClock += dt;
-    if (this.fpsClock >= 0.5) { this.fps = Math.round(this.frames / this.fpsClock); this.frames = 0; this.fpsClock = 0; }
-    if (this.hudClock >= 0.1) { this.hudClock = 0; this.cb.onHud?.(this.buildHud(ads)); }
+    this.frames++;
+    this.fpsClock += dt;
+    this.hudClock += dt;
+    if (this.fpsClock >= 0.5) {
+      this.fps = Math.round(this.frames / this.fpsClock);
+      this.frames = 0;
+      this.fpsClock = 0;
+    }
+    if (this.hudClock >= 0.1) {
+      this.hudClock = 0;
+      this.cb.onHud?.(this.buildHud(ads));
+    }
   }
 
   buildHud(ads) {
     const s = this.snap, me = this.me, mate = this.mate, w = this.weapon, def = w.def;
+    const gen = s?.gen || { hp: 1000, max: 1000, st: 'ONLINE', rb: null, rp: 0, cd: 0 };
+
+    // Generator bearing & off-screen indicator
+    const dx = GENERATOR.x - this.player.pos.x;
+    const dz = GENERATOR.z - this.player.pos.z;
+    const genDist = Math.round(Math.hypot(dx, dz));
+    const fx = -Math.sin(this.player.yaw), fz = -Math.cos(this.player.yaw);
+    const rx = Math.cos(this.player.yaw), rz = -Math.sin(this.player.yaw);
+    const dot = (dx * fx + dz * fz) / (genDist || 1);
+    const side = (dx * rx + dz * rz) / (genDist || 1);
+    const genDir = genDist > 10 && dot < 0.65 ? (side < 0 ? 'left' : 'right') : null;
+
+    // Compass cardinal heading
+    const deg = (((-this.player.yaw * 180) / Math.PI) % 360 + 360) % 360;
+    const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+    const heading = dirs[Math.round(deg / 45) % 8];
+
     return {
-      fps: this.fps, ads, scoped: w.scoped, connected: !!s,
-      hp: me?.hp ?? 100, maxHp: me?.mhp ?? 100, pts: me?.pts ?? 500, down: me?.st === 'down',
-      round: s?.r ?? 0, remaining: s?.rem ?? 0, phase: s?.ph ?? 'countdown', phaseT: s?.pt ?? 0,
+      fps: this.fps,
+      ads,
+      scoped: w.scoped,
+      connected: !!s,
+      hp: me?.hp ?? 100,
+      maxHp: me?.mhp ?? 100,
+      pts: me?.pts ?? 500,
+      down: me?.st === 'down',
+      round: s?.r ?? 0,
+      remaining: s?.rem ?? 0,
+      phase: s?.ph ?? 'countdown',
+      phaseT: s?.pt ?? 0,
+      gen,
+      genDist,
+      genDir,
+      heading,
       weapon: { id: def.id, name: def.name, mag: w.mag(), reserve: w.slot?.reserve ?? -1, reloading: w.reloading },
-      slots: w.slots.map(x => (x ? WEAPONS[x.id].name : null)), cur: w.cur,
-      mate: mate ? { name: this.ctx.mateName, hp: mate.hp, maxHp: mate.mhp, st: mate.st, c: mate.c } : null,
-      prompt: this.prompt ? { text: this.prompt.text, affordable: this.prompt.affordable } : null,
+      slots: w.slots.map(x => (x ? WEAPONS[x.id].name : null)),
+      cur: w.cur,
+      mate: mate ? { name: this.ctx.mateName, hp: mate.hp, maxHp: mate.maxHp, st: mate.st, c: mate.c } : null,
+      prompt: this.prompt
+        ? { text: this.prompt.text, affordable: this.prompt.affordable, progress: this.prompt.progress || 0 }
+        : null,
     };
   }
 
   dispose() {
-    this.running = false; cancelAnimationFrame(this.raf);
+    this.running = false;
+    cancelAnimationFrame(this.raf);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('mousedown', this.onMouseDown);

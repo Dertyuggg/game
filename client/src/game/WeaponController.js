@@ -69,9 +69,9 @@ export class WeaponController {
       const spread = d.spread * (ads ? 0.5 : 1) * (pellets > 1 ? 1 : 0.4);
       const a = Math.random() * Math.PI * 2, k = spread * Math.sqrt(Math.random());
       dir.addScaledVector(this._r, Math.cos(a) * k).addScaledVector(this._u, Math.sin(a) * k).normalize();
-      this.raycaster.set(this._o, dir); this.raycaster.far = 80;
+      this.raycaster.set(this._o, dir); this.raycaster.far = 200;
       const hits = this.raycaster.intersectObjects([...this.arena.raycastMeshes, ...this.zombies.meshes()], false);
-      const end = hits.length ? hits[0].point : this._o.clone().addScaledVector(dir, 40);
+      const end = hits.length ? hits[0].point : this._o.clone().addScaledVector(dir, 140);
       this.effects.tracer(this._m, end);
       if (hits.length) this.effects.spark(hits[0].point, hits[0].object.userData.zombie ? 'blood' : 'wall');
     }

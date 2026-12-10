@@ -134,3 +134,24 @@ kbd { font: inherit; color: var(--text); }
 table.stats { width: 100%; border-collapse: collapse; font-size: 14px; }
 table.stats th, table.stats td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 table.stats th { color: var(--muted); font-weight: 400; }
+
+/* ---- Generator & Battlefield HUD ---- */
+.compass-chip { display: inline-block; padding: 1px 10px; margin-bottom: 2px; font-size: 12px; letter-spacing: .16em; background: rgba(15,17,20,.65); border: 1px solid rgba(255,255,255,.16); color: #d8dee6; }
+.gen-hud { position: absolute; left: 24px; top: 34px; width: 256px; padding: 9px 12px; background: rgba(12,16,21,.76); border: 1px solid var(--line); pointer-events: none; text-shadow: 0 1px 3px #000; }
+.gen-hud.under-attack { border-color: #d98c36; }
+.gen-hud.critical, .gen-hud.destroyed { border-color: #c9453f; }
+.gen-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; letter-spacing: .08em; }
+.gen-title { color: #cfd6df; font-weight: 700; }
+.gen-badge { padding: 1px 6px; font-size: 11px; font-weight: 700; background: rgba(79,154,90,.28); color: #8fe39c; }
+.gen-badge.under-attack { background: rgba(217,140,54,.28); color: #ffcb80; }
+.gen-badge.critical, .gen-badge.destroyed { background: rgba(201,69,63,.35); color: #ff9c96; }
+.gen-bar { height: 9px; background: rgba(255,255,255,.14); margin: 6px 0 4px; }
+.gen-bar i { display: block; height: 100%; background: #4f9a5a; transition: width .12s linear; }
+.gen-hud.under-attack .gen-bar i { background: #d98c36; }
+.gen-hud.critical .gen-bar i, .gen-hud.destroyed .gen-bar i { background: #c9453f; }
+.gen-foot { display: flex; justify-content: space-between; font-size: 12px; color: #cfd3d9; }
+.gen-dir { position: absolute; top: 50%; transform: translateY(-50%); padding: 6px 10px; background: rgba(15,17,20,.72); border: 1px solid var(--orange); color: #ffd9a0; font-size: 13px; letter-spacing: .08em; pointer-events: none; }
+.gen-dir.left { left: 18px; }
+.gen-dir.right { right: 18px; }
+.prompt-prog { height: 6px; background: rgba(255,255,255,.18); margin-top: 6px; }
+.prompt-prog i { display: block; height: 100%; background: #6fa8ff; transition: width .08s linear; }
