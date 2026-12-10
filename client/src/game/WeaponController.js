@@ -1,110 +1,119 @@
 import * as THREE from 'three';
 import { WEAPONS } from '../config/weapons.js';
+import { buildViewModel } from './ViewModels.js';
 
-const HIP = new THREE.Vector3(0.2, -0.18, -0.38);
-const ADS = new THREE.Vector3(0, -0.115, -0.3);
-
+// Client side: feel, visuals and prediction. The server decides damage, ammo and hits.
 export class WeaponController {
-  constructor({ camera, player, arena, targets, effects, audio, onHit }) {
-    Object.assign(this, { camera, player, arena, targets, effects, audio, onHit });
-    this.def = WEAPONS.pistol;
-    this.mag = this.def.magSize; this.reserve = this.def.reserve;
-    this.reloading = false; this.reloadT = 0; this.cooldown = 0;
-    this.kick = 0; this.adsT = 0; this.time = 0; this.flashT = 0;
+  constructor({ camera, player, arena, zombies, effects, audio, net }) {
+    Object.assign(this, { camera, player, arena, zombies, effects, audio, net });
+    this.slots = [{ id: 'pistol', mag: 8, reserve: -1, reloading: false }, null];
+    this.cur = 0; this.shownId = null; this.models = {};
+    this.cooldown = 0; this.kick = 0; this.adsT = 0; this.time = 0; this.flashT = 0; this.switchT = 0;
+    this.seq = 0; this.unacked = []; this.reloading = false; this.reloadPressAt = -9; this.reloadT = 0; this.localSwitchAt = -9;
     this.raycaster = new THREE.Raycaster();
-    this._dir = new THREE.Vector3(); this._right = new THREE.Vector3(); this._up = new THREE.Vector3();
-    this.buildViewmodel();
+    this._o = new THREE.Vector3(); this._d = new THREE.Vector3(); this._r = new THREE.Vector3(); this._u = new THREE.Vector3(); this._m = new THREE.Vector3();
+    this.show('pistol');
   }
 
-  buildViewmodel() {
-    const metal = new THREE.MeshLambertMaterial({ color: 0x30343a });
-    const grip = new THREE.MeshLambertMaterial({ color: 0x4a3626 });
-    this.model = new THREE.Group();
-    const slide = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.06, 0.26), metal); slide.position.set(0, 0, 0);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.04, 0.2), metal); frame.position.set(0, -0.05, 0.02);
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.13, 0.06), grip);
-    handle.position.set(0, -0.12, 0.09); handle.rotation.x = 0.25;
-    this.flash = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.03), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
-    this.flash.position.set(0, 0.005, -0.15); this.flash.visible = false;
-    this.model.add(slide, frame, handle, this.flash);
-    this.model.position.copy(HIP);
-    this.camera.add(this.model);
+  get slot() { return this.slots[this.cur]; }
+  get def() { return this.slot ? WEAPONS[this.slot.id] : WEAPONS.pistol; }
+  get scoped() { return !!this.def.scope && this.adsT > 0.85; }
+  mag() { return this.slot ? Math.max(0, this.slot.mag - this.unacked.length) : 0; }
+
+  show(id) {
+    if (this.shownId === id) return;
+    if (this.shownId) this.models[this.shownId].group.visible = false;
+    if (!this.models[id]) { this.models[id] = buildViewModel(id); this.camera.add(this.models[id].group); }
+    this.models[id].group.visible = true; this.shownId = id; this.switchT = 0.25;
+  }
+
+  // Called with the authoritative player entry from each snapshot
+  applyServer(me, now) {
+    this.slots = me.w.map(w => (w ? { id: w[0], mag: w[1], reserve: w[2], reloading: !!w[3] } : null));
+    if (now - this.localSwitchAt > 0.45) this.cur = me.cur;
+    this.unacked = this.unacked.filter(t => now - t < 0.4);
+    if (this.slot?.reloading) { if (!this.reloading) this.reloadT = 0; this.reloading = true; }
+    else if (now - this.reloadPressAt > 0.3) this.reloading = false;
+    if (this.slot) this.show(this.slot.id);
+  }
+
+  switchTo(i) {
+    if (i === this.cur || !this.slots[i] || this.reloading) return;
+    this.cur = i; this.localSwitchAt = this.time; this.net.switchWeapon(i); this.show(this.slots[i].id);
   }
 
   startReload() {
-    if (this.reloading || this.mag >= this.def.magSize || this.reserve <= 0) return;
-    this.reloading = true; this.reloadT = 0; this.audio.reload();
+    const d = this.def, s = this.slot;
+    if (!s || this.reloading || s.mag >= d.magSize || s.reserve === 0) return;
+    this.reloading = true; this.reloadPressAt = this.time; this.reloadT = 0; this.net.reload(); this.audio.reload();
   }
 
   fire(ads) {
     const d = this.def;
-    this.mag -= 1; this.cooldown = 1 / d.fireRate;
-    this.kick = 1; this.flash.visible = true; this.flashT = 0.045;
-    this.audio.shot();
+    this.cooldown = 1 / d.fireRate; this.kick = 1; this.unacked.push(this.time);
+    const m = this.models[this.shownId]; m.flash.visible = true; this.flashT = 0.045;
+    this.audio.shot(d.sound);
     this.player.addRecoil(d.recoil * (ads ? 0.6 : 1));
+    this.player.addShake(d.id === 'shotgun' ? 0.25 : d.id === 'sniper' ? 0.3 : 0.05);
 
-    // Cone spread: tighter when aiming, looser when moving
-    const spread = d.spread * (ads ? d.adsSpreadMultiplier : 1) * (this.player.speedXZ > 1 ? 1.6 : 1);
     this.camera.updateMatrixWorld();
-    this.camera.getWorldDirection(this._dir);
-    this._right.setFromMatrixColumn(this.camera.matrixWorld, 0);
-    this._up.setFromMatrixColumn(this.camera.matrixWorld, 1);
-    const a = Math.random() * Math.PI * 2, r = spread * Math.sqrt(Math.random());
-    this._dir.addScaledVector(this._right, Math.cos(a) * r).addScaledVector(this._up, Math.sin(a) * r).normalize();
+    this.camera.getWorldPosition(this._o); this.camera.getWorldDirection(this._d);
+    this.net.shoot({ seq: ++this.seq, o: [this._o.x, this._o.y, this._o.z], d: [this._d.x, this._d.y, this._d.z], ads });
 
-    this.raycaster.set(this.camera.getWorldPosition(new THREE.Vector3()), this._dir);
-    this.raycaster.far = d.range;
-    const hits = this.raycaster.intersectObjects([...this.arena.raycastMeshes, ...this.targets.liveMeshes()], false);
-    if (!hits.length) return;
-    const h = hits[0];
-    this.effects.spark(h.point);
-    const t = h.object.userData.target;
-    if (t) {
-      const head = h.object.userData.part === 'head';
-      const killed = this.targets.damage(t, d.damage * (head ? d.headshotMultiplier : 1));
-      this.audio.hit(head);
-      this.onHit({ head, killed });
+    // Visual-only ray so impacts and tracers appear instantly
+    const pellets = d.id === 'shotgun' ? 4 : 1;
+    m.muzzle.getWorldPosition(this._m);
+    this._r.setFromMatrixColumn(this.camera.matrixWorld, 0); this._u.setFromMatrixColumn(this.camera.matrixWorld, 1);
+    for (let i = 0; i < pellets; i++) {
+      const dir = this._d.clone();
+      const spread = d.spread * (ads ? 0.5 : 1) * (pellets > 1 ? 1 : 0.4);
+      const a = Math.random() * Math.PI * 2, k = spread * Math.sqrt(Math.random());
+      dir.addScaledVector(this._r, Math.cos(a) * k).addScaledVector(this._u, Math.sin(a) * k).normalize();
+      this.raycaster.set(this._o, dir); this.raycaster.far = 80;
+      const hits = this.raycaster.intersectObjects([...this.arena.raycastMeshes, ...this.zombies.meshes()], false);
+      const end = hits.length ? hits[0].point : this._o.clone().addScaledVector(dir, 40);
+      this.effects.tracer(this._m, end);
+      if (hits.length) this.effects.spark(hits[0].point, hits[0].object.userData.zombie ? 'blood' : 'wall');
     }
   }
 
   update(dt, input, active) {
     this.time += dt;
-    const d = this.def;
-    const wantAds = active && input.ads && !this.reloading && !this.player.sprinting;
-    this.adsT += ((wantAds ? 1 : 0) - this.adsT) * Math.min(1, dt * 14);
-    this.cooldown = Math.max(0, this.cooldown - dt);
+    const d = this.def, m = this.models[this.shownId];
+    const wantAds = active && input.ads && !this.reloading && !this.player.sprinting && this.switchT <= 0;
+    this.adsT += ((wantAds ? 1 : 0) - this.adsT) * Math.min(1, dt * (d.scope ? 9 : 14));
+    this.cooldown = Math.max(0, this.cooldown - dt); this.switchT = Math.max(0, this.switchT - dt);
 
     if (active && input.reloadPressed) this.startReload();
     input.reloadPressed = false;
-
-    if (this.reloading) {
-      this.reloadT += dt;
-      if (this.reloadT >= d.reloadTime) { this.mag = d.magSize; this.reloading = false; }
-    }
+    if (active && input.switchTo !== null) { this.switchTo(input.switchTo); }
+    input.switchTo = null;
+    if (active && input.switchToggle) { this.switchTo(this.cur === 0 ? 1 : 0); }
+    input.switchToggle = false;
 
     const wantFire = active && (d.auto ? input.fire : input.firePressed);
     input.firePressed = false;
-    if (wantFire && !this.reloading && this.cooldown <= 0) {
-      if (this.mag > 0) this.fire(wantAds);
-      else { this.audio.empty(); this.cooldown = 0.25; this.startReload(); }
+    if (wantFire && !this.reloading && this.cooldown <= 0 && this.switchT <= 0 && this.slot) {
+      if (this.mag() > 0) this.fire(wantAds);
+      else { this.audio.empty(); this.cooldown = 0.3; this.startReload(); }
     }
+    if (this.reloading) this.reloadT += dt;
 
-    if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) this.flash.visible = false; }
-    this.kick = Math.max(0, this.kick - dt * 9);
+    if (this.flashT > 0) { this.flashT -= dt; if (this.flashT <= 0) m.flash.visible = false; }
+    this.kick = Math.max(0, this.kick - dt * (d.id === 'sniper' ? 4 : 9));
 
-    // Viewmodel pose: hip/ADS blend + bob + kick + reload dip
-    this.model.position.lerpVectors(HIP, ADS, this.adsT);
+    // Pose: hip/ADS blend, walk bob, recoil kick, reload dip, switch raise
+    m.group.position.lerpVectors(m.hip, m.ads, this.adsT);
     const move = Math.min(1, this.player.speedXZ / 4.5) * (this.player.onGround ? 1 : 0) * (1 - this.adsT);
-    this.model.position.x += Math.sin(this.time * 6) * 0.008 * move;
-    this.model.position.y += Math.abs(Math.sin(this.time * 6)) * 0.01 * move;
-    this.model.position.z += this.kick * 0.05;
-    this.model.rotation.x = this.kick * 0.18;
-    this.model.rotation.z = 0;
+    m.group.position.x += Math.sin(this.time * 6) * 0.008 * move;
+    m.group.position.y += Math.abs(Math.sin(this.time * 6)) * 0.01 * move - (this.switchT / 0.25) * 0.25;
+    m.group.position.z += this.kick * (d.id === 'shotgun' || d.id === 'sniper' ? 0.1 : 0.05);
+    m.group.rotation.x = this.kick * (d.id === 'sniper' ? 0.3 : 0.18);
+    m.group.rotation.z = 0;
     if (this.reloading) {
       const p = Math.min(1, this.reloadT / d.reloadTime), dip = Math.sin(p * Math.PI);
-      this.model.position.y -= dip * 0.12;
-      this.model.rotation.x += dip * 0.7;
-      this.model.rotation.z = dip * 0.25;
+      m.group.position.y -= dip * 0.12; m.group.rotation.x += dip * 0.7; m.group.rotation.z = dip * 0.25;
     }
+    m.group.visible = !this.scoped;
   }
 }

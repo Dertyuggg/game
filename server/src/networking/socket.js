@@ -2,6 +2,7 @@ import { Server } from 'socket.io';
 import { config } from '../config.js';
 import { EVT } from './events.js';
 import { cleanName, cleanCode, cleanToken, makeLimiter } from './validation.js';
+import { Match } from '../game/Match.js';
 
 export function attachSockets(httpServer, roomManager) {
   const io = new Server(httpServer, {
@@ -95,9 +96,32 @@ export function attachSockets(httpServer, roomManager) {
       if (room.hostId !== session.playerId) return reply({ ok: false, error: 'Only the host can start.' });
       if (!room.canStart()) return reply({ ok: false, error: 'Both players must be connected and ready.' });
       room.status = 'in-match';
+      room.match = new Match(room, (e, payload) => io.to(room.code).emit(e, payload));
       reply({ ok: true });
       io.to(room.code).emit(EVT.MATCH_START, { code: room.code });
       broadcast(room);
+    });
+
+    // ---- In-game events: own per-second limits, no ack required ----
+    const buckets = {};
+    const gameOn = (event, maxPerSec, fn) => socket.on(event, (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      const now = Date.now(), b = buckets[event] || (buckets[event] = { start: now, n: 0 });
+      if (now - b.start > 1000) { b.start = now; b.n = 0; }
+      if (++b.n > maxPerSec) return reply({ ok: false, error: 'Too fast.' });
+      const room = session && roomManager.get(session.code);
+      if (!room?.match) return reply({ ok: false, error: 'No active match.' });
+      try { fn(room, room.match, session.playerId, payload && typeof payload === 'object' ? payload : {}, reply); }
+      catch (err) { console.error(`[${event}]`, err); reply({ ok: false, error: 'Something went wrong.' }); }
+    });
+    gameOn('player:input', 40, (_r, m, id, d) => m.onInput(id, d));
+    gameOn('weapon:shoot', 30, (_r, m, id, d) => m.onShoot(id, d));
+    gameOn('weapon:reload', 5, (_r, m, id) => m.onReload(id));
+    gameOn('weapon:switch', 10, (_r, m, id, d) => m.onSwitch(id, d));
+    gameOn('world:wall-buy', 6, (_r, m, id, d, reply) => reply(m.onBuy(id, d)));
+    gameOn('match:rematch', 2, (room, m, _id, _d, reply) => {
+      if (m.phase !== 'ended') return reply({ ok: false, error: 'The match is still running.' });
+      room.resetToLobby(); broadcast(room); reply({ ok: true });
     });
 
     on(EVT.ROOM_LEAVE, (_p, reply) => { leaveRoom(); reply({ ok: true }); });

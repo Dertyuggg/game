@@ -94,3 +94,43 @@ input[type=text], input:not([type]), select { font: inherit; font-size: 16px; co
 .controls { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 20px; font-size: 14px; }
 .controls li { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
 kbd { font: inherit; color: var(--text); }
+
+/* ---- Match HUD ---- */
+.round-box { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); text-align: center; pointer-events: none; text-shadow: 0 1px 4px #000; }
+.round-num { font-size: 34px; font-weight: 700; letter-spacing: .1em; color: #c9453f; }
+.round-sub { font-size: 15px; letter-spacing: .08em; color: #e8e6e1; }
+.round-team { font-size: 12px; letter-spacing: .1em; color: var(--muted); margin-top: 2px; }
+.round-team.warn { color: #e07a75; }
+.announce { position: absolute; left: 0; right: 0; top: 22%; text-align: center; pointer-events: none; display: flex; flex-direction: column; gap: 6px; animation: announce 3.2s ease-out forwards; text-shadow: 0 2px 8px #000; }
+.announce strong { font-size: clamp(44px, 9vw, 88px); letter-spacing: .14em; color: #c9453f; }
+.announce span { font-size: clamp(14px, 2.4vw, 22px); letter-spacing: .22em; color: #e8e6e1; }
+@keyframes announce { 0% { opacity: 0; transform: scale(1.18); } 12% { opacity: 1; transform: scale(1); } 75% { opacity: 1; } 100% { opacity: 0; } }
+.notice-toast { position: absolute; left: 50%; top: 118px; transform: translateX(-50%); padding: 8px 16px; background: rgba(15,17,20,.82); border: 1px solid var(--line); color: var(--text); font-size: 15px; pointer-events: none; animation: toast 3.5s ease-out forwards; }
+@keyframes toast { 0%, 85% { opacity: 1; } 100% { opacity: 0; } }
+.prompt { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); padding: 8px 16px; background: rgba(15,17,20,.8); border: 1px solid #6fa8ff; color: #dfe9ff; font-size: 16px; pointer-events: none; white-space: nowrap; }
+.prompt.poor { border-color: #a3322f; color: #e8a09c; }
+.popups { position: absolute; left: calc(50% + 40px); top: 44%; display: flex; flex-direction: column; gap: 2px; pointer-events: none; font-weight: 700; color: #e0a458; text-shadow: 0 1px 3px #000; }
+.popups span { animation: rise .9s ease-out forwards; }
+@keyframes rise { from { opacity: 1; transform: translateY(8px); } to { opacity: 0; transform: translateY(-22px); } }
+.dmg-flash { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 160px 60px rgba(180,20,20,.85); animation: dmg .6s ease-out forwards; }
+@keyframes dmg { from { opacity: 1; } to { opacity: 0; } }
+.low-hp { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 140px 30px rgba(150,15,15,.55); animation: beat 1.1s ease-in-out infinite; }
+@keyframes beat { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+.scope { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle at center, transparent 0 24vmin, #000 24.5vmin); }
+.scope::before, .scope::after { content: ""; position: absolute; background: rgba(0,0,0,.85); }
+.scope::before { left: 50%; top: calc(50% - 24vmin); width: 2px; height: 48vmin; margin-left: -1px; }
+.scope::after { top: 50%; left: calc(50% - 24vmin); height: 2px; width: 48vmin; margin-top: -1px; }
+.down-screen { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none; background: rgba(60,0,0,.35); text-shadow: 0 2px 8px #000; }
+.down-screen strong { font-size: 44px; letter-spacing: .12em; color: #e07a75; }
+.hud-tr { right: 24px; top: 20px; width: 190px; text-align: right; }
+.bar.mate i { background: #5a8fd0; }
+.down-tag { color: #e07a75; font-size: 12px; letter-spacing: .1em; }
+.points { font-size: 40px; font-weight: 700; color: #e0a458; letter-spacing: .04em; line-height: 1; margin-bottom: 8px; }
+.slots-hud { list-style: none; margin: 0 0 6px; padding: 0; display: flex; gap: 10px; justify-content: flex-end; font-size: 13px; color: #8d939c; }
+.slots-hud li.on { color: #fff; border-bottom: 2px solid var(--orange); }
+.results { width: min(560px, 100%); }
+.results h2 { font-size: 22px; }
+.stat-row { display: flex; justify-content: space-between; font-size: 17px; }
+table.stats { width: 100%; border-collapse: collapse; font-size: 14px; }
+table.stats th, table.stats td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.stats th { color: var(--muted); font-weight: 400; }

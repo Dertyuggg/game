@@ -19,6 +19,7 @@ export class RoomManager {
       room.cleanupTimer = setTimeout(() => {
         if (room.players.length === 0 || !room.players.some(p => p.connected)) {
           room.players.forEach(p => clearTimeout(p.dropTimer));
+          room.match?.stop();
           this.rooms.delete(room.code);
         }
       }, room.players.length === 0 ? 0 : config.emptyRoomTtlMs);

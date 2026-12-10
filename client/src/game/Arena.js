@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { PLATES } from '../config/map.js';
+import { WEAPONS } from '../config/weapons.js';
 
 // Emergency Entrance. All dimensions in metres. Tuning knobs: light intensities near the bottom.
 export const ARENA = { R: 8, H: 4, T: 0.4 };
@@ -18,6 +20,42 @@ function noiseTexture(hex, variance, repeat) {
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat);
   t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+
+// Chalk-white gun silhouettes for the wall plates (drawn once on a canvas)
+const OUTLINES = {
+  smg: [[[30,100],[300,100],[300,128],[190,128],[190,150],[30,150]], [[205,128],[238,128],[238,225],[205,225]], [[300,108],[385,108],[385,120],[300,120]], [[30,106],[-5,150],[30,150]], [[120,150],[150,150],[142,200],[112,200]]],
+  ar: [[[60,100],[330,100],[330,132],[60,132]], [[330,108],[470,108],[470,122],[330,122]], [[240,132],[285,132],[300,212],[255,212]], [[10,95],[60,95],[60,150],[10,170]], [[140,132],[170,132],[160,190],[132,190]], [[220,80],[262,80],[262,100],[220,100]]],
+  shotgun: [[[90,105],[480,105],[480,120],[90,120]], [[90,128],[430,128],[430,140],[90,140]], [[270,116],[350,116],[350,150],[270,150]], [[30,105],[90,105],[90,152],[30,185],[10,185],[10,140]], [[110,120],[140,120],[132,185],[102,185]]],
+  sniper: [[[100,110],[330,110],[330,135],[100,135]], [[330,118],[490,118],[490,128],[330,128]], [[160,82],[290,82],[290,104],[160,104]], [[165,104],[180,104],[180,110],[165,110]], [[40,108],[100,108],[100,150],[60,175],[20,175]], [[210,135],[240,135],[232,190],[202,190]]],
+};
+function plateTexture(weaponId) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 320;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 512, 320);
+  g.strokeStyle = '#d6e4ff'; g.lineWidth = 4; g.lineJoin = 'round'; g.shadowColor = '#6fa8ff'; g.shadowBlur = 10;
+  g.save(); g.translate(0, 10);
+  for (const poly of OUTLINES[weaponId] || []) { g.beginPath(); poly.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.stroke(); }
+  g.restore();
+  g.shadowBlur = 0; g.fillStyle = '#e8e6e1'; g.textAlign = 'center';
+  g.font = 'bold 38px "Arial Narrow", Arial, sans-serif'; g.fillText(WEAPONS[weaponId].name.toUpperCase(), 256, 268);
+  g.fillStyle = '#e0a458'; g.font = 'bold 30px Arial, sans-serif'; g.fillText(`${WEAPONS[weaponId].price}`, 256, 304);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function signTexture(lines) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const g = c.getContext('2d'); g.fillStyle = 'rgba(0,0,0,0)'; g.fillRect(0, 0, 512, 128);
+  g.fillStyle = '#c9c6bd'; g.textAlign = 'center';
+  g.font = 'bold 54px "Arial Narrow", Arial, sans-serif'; g.fillText(lines[0], 256, 58);
+  g.fillStyle = '#c9772f'; g.font = 'bold 34px Arial, sans-serif'; g.fillText(lines[1], 256, 106);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function stripeTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = '#1b1b1b'; g.fillRect(0, 0, 64, 64); g.fillStyle = '#b5892a';
+  for (let i = -64; i < 128; i += 32) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 16, 64); g.lineTo(i + 80, 0); g.lineTo(i + 64, 0); g.fill(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 1.5); t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
 export function buildArena() {
@@ -111,9 +149,57 @@ export function buildArena() {
     return { light: l, base: d.intensity, flicker: d.flicker };
   });
 
+
+  // ---- Atmosphere ----
+  // Ceiling pipes
+  const pipeMat = mats.rust;
+  [-5.5, 5.5].forEach(z => {
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 2 * R, 6), pipeMat);
+    pipe.rotation.z = Math.PI / 2; pipe.position.set(0, 3.7, z); group.add(pipe);
+  });
+  // Hazard stripes by the locked door, blue neon strip, glowing monitor
+  const stripes = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 1.2), new THREE.MeshLambertMaterial({ map: stripeTexture() }));
+  stripes.rotation.x = -Math.PI / 2; stripes.position.set(R - 1.3, 0.012, 0); group.add(stripes);
+  box(-R, 3.45, -R + 0.02, R, 3.52, -R + 0.08, new THREE.MeshBasicMaterial({ color: 0x3a6fe0 }), false, false);
+  const screenMat = new THREE.MeshBasicMaterial({ color: 0x5fa8ff });
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.34), screenMat);
+  screen.rotation.y = Math.PI / 2; screen.position.set(-R + 0.07, 1.35, -0.5); group.add(screen);
+  box(-R, 1.1, -0.82, -R + 0.05, 1.6, -0.18, mats.metal, false, false);
+  const alarmMat = new THREE.MeshBasicMaterial({ color: 0xa3322f });
+  box(R - 0.14, 3.05, -0.2, R, 3.3, 0.2, alarmMat, false, false);
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.65), new THREE.MeshBasicMaterial({ map: signTexture(['PROJECT LUNA', 'EMERGENCY ENTRANCE']), transparent: true }));
+  sign.rotation.y = Math.PI / 2; sign.position.set(-R + 0.06, 2.6, -5.2); group.add(sign);
+
+  // ---- Wall weapon plates: dark panel + glowing outline of the gun ----
+  const plateMats = [];
+  PLATES.forEach(pl => {
+    const yaw = Math.atan2(pl.nx, pl.nz);
+    const holder = new THREE.Group(); holder.position.set(pl.x, pl.y, pl.z); holder.rotation.y = yaw; group.add(holder);
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.15, 0.06), new THREE.MeshLambertMaterial({ color: 0x15181d }));
+    panel.position.z = -0.03; holder.add(panel);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.25, 0.04), mats.metal); frame.position.z = -0.06; holder.add(frame);
+    const art = new THREE.MeshBasicMaterial({ map: plateTexture(pl.weapon), transparent: true, depthWrite: false, fog: false });
+    plateMats.push(art);
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.0), art); face.position.z = 0.02; holder.add(face);
+  });
+
+  // ---- Drifting dust (cheap points) ----
+  const DUST = 60, dustPos = new Float32Array(DUST * 3);
+  for (let i = 0; i < DUST; i++) { dustPos[i * 3] = (Math.random() - 0.5) * 2 * (R - 0.5); dustPos[i * 3 + 1] = 0.3 + Math.random() * 3.4; dustPos[i * 3 + 2] = (Math.random() - 0.5) * 2 * (R - 0.5); }
+  const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color: 0xb8b2a4, size: 0.035, transparent: true, opacity: 0.5 }));
+  group.add(dust);
+
   const spawns = [{ x: -1.5, z: 5.5, yaw: 0 }, { x: 1.5, z: 5.5, yaw: 0 }];
 
   function update(t) {
+    const pulse = 0.78 + 0.22 * Math.sin(t * 2.2);
+    plateMats.forEach((m, i) => { m.opacity = pulse * (i % 2 ? 0.95 : 1); });
+    screenMat.color.setRGB(0.28 * (0.85 + 0.15 * Math.sin(t * 31)), 0.62, 1.0);
+    const al = Math.max(0.15, Math.sin(t * 3.2)); alarmMat.color.setRGB(0.64 * al, 0.2 * al, 0.18 * al);
+    const a = dustGeo.attributes.position;
+    for (let i = 0; i < DUST; i++) { a.array[i * 3 + 1] += Math.sin(t * 0.7 + i) * 0.0008; a.array[i * 3] += Math.cos(t * 0.5 + i * 1.7) * 0.0006; }
+    a.needsUpdate = true;
     for (const [i, l] of lights.entries()) {
       if (!l.flicker || !l.light.visible) continue;
       let f = 0.88 + 0.12 * Math.sin(t * 13 + i * 5);

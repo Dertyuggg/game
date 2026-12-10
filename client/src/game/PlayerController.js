@@ -10,6 +10,7 @@ export class PlayerController {
     this.pos = new THREE.Vector3(spawn.x, 0, spawn.z);
     this.vel = new THREE.Vector3();
     this.yaw = spawn.yaw; this.pitch = 0;
+    this.down = false; this.eyeH = 1.65; this.shake = 0;
     this.onGround = true; this.crouchT = 0; this.bobTime = 0; this.speedXZ = 0; this.sprinting = false;
     camera.rotation.order = 'YXZ';
   }
@@ -35,6 +36,12 @@ export class PlayerController {
     }
     return false;
   }
+
+  teleport(x, y, z, yaw) {
+    this.pos.set(x, y, z); this.vel.set(0, 0, 0);
+    if (typeof yaw === 'number') { this.yaw = yaw; this.pitch = 0; }
+  }
+  addShake(a) { this.shake = Math.min(1, this.shake + a); }
 
   addRecoil(amount) {
     this.pitch = Math.min(1.5, this.pitch + amount * (0.6 + Math.random() * 0.8));
@@ -92,7 +99,11 @@ export class PlayerController {
     if (this.onGround && this.speedXZ > 0.5) this.bobTime += dt * this.speedXZ * 1.6;
     const bob = this.onGround ? Math.sin(this.bobTime * 2) * 0.025 * Math.min(1, this.speedXZ / 4.5) : 0;
 
-    this.camera.position.set(this.pos.x, this.pos.y + 1.65 - 0.5 * this.crouchT + bob, this.pos.z);
-    this.camera.rotation.set(this.pitch, this.yaw, 0);
+    const targetEye = this.down ? 0.45 : 1.65 - 0.5 * this.crouchT;
+    this.eyeH += (targetEye - this.eyeH) * Math.min(1, dt * 10);
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    const sh = this.shake * this.shake * 0.05;
+    this.camera.position.set(this.pos.x + (Math.random() - 0.5) * sh, this.pos.y + this.eyeH + bob + (Math.random() - 0.5) * sh, this.pos.z);
+    this.camera.rotation.set(this.pitch + (this.down ? 0 : 0), this.yaw, this.down ? 0.25 : 0);
   }
 }

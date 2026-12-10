@@ -8,6 +8,7 @@ export class Room {
     this.hostId = null;
     this.status = 'lobby'; // 'lobby' | 'in-match'
     this.cleanupTimer = null;
+    this.match = null;
   }
 
   isFull() { return this.players.length >= config.maxPlayersPerRoom; }
@@ -32,7 +33,16 @@ export class Room {
     this.players = this.players.filter(x => x.id !== playerId);
     if (this.hostId === playerId) this.hostId = this.players[0]?.id ?? null; // host migrates
     this.players.forEach(x => { x.ready = false; });
-    if (this.status === 'in-match' && this.players.length < 2) this.status = 'lobby';
+    if (this.status === 'in-match' && this.players.length < 2) {
+      this.status = 'lobby';
+      this.match?.stop(); this.match = null;
+    }
+  }
+
+  resetToLobby() {
+    this.match?.stop(); this.match = null;
+    this.status = 'lobby';
+    this.players.forEach(p => { p.ready = false; });
   }
 
   canStart() {

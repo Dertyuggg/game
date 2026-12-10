@@ -8,8 +8,6 @@ import Settings from './components/Settings.jsx';
 import Credits from './components/Credits.jsx';
 const Game = lazy(() => import('./components/Game.jsx')); // keeps the menu light: three.js loads on match start
 
-const sandbox = new URLSearchParams(window.location.search).has('sandbox'); // /?sandbox opens the range without a room
-
 export default function App() {
   const [screen, setScreen] = useState('menu'); // menu | settings | credits | lobby | match
   const [settings, setSettings] = useState(loadSettings);
@@ -38,7 +36,7 @@ export default function App() {
     const onConnect = () => { setConnected(true); setConnError(''); tryRejoin(); };
     const onConnectError = err => setConnError(err?.message || 'unknown error');
     const onDisconnect = () => setConnected(false);
-    const onState = r => setRoom(r);
+    const onState = r => { setRoom(r); if (r.status === 'lobby') setScreen(cur => (cur === 'match' ? 'lobby' : cur)); };
     const onJoined = () => flash('Your teammate has entered the facility.');
     const onLeft = () => flash('Your teammate left the room.');
     const onStart = () => setScreen('match');
@@ -98,7 +96,7 @@ export default function App() {
         </div>
       )}
 
-      {!sandbox && screen === 'menu' && (
+      {screen === 'menu' && (
         <MainMenu name={name} setName={n => updateSettings({ ...settings, name: n })} busy={busy} error={error}
           onCreate={create} onJoin={join} onSettings={() => setScreen('settings')} onCredits={() => setScreen('credits')} />
       )}
@@ -109,11 +107,13 @@ export default function App() {
       )}
       <Suspense fallback={<section className="panel narrow"><h2>Preparing our little world…</h2></section>}>
       {screen === 'match' && room && (
-        <Game settings={settings} onSettingsChange={updateSettings} roomCode={room.code}
-          spawnIndex={Math.max(0, room.players.findIndex(p => p.id === me))} onLeave={leave} />
-      )}
-      {sandbox && (
-        <Game settings={settings} onSettingsChange={updateSettings} onLeave={() => { location.search = ''; }} />
+        <Game settings={settings} onSettingsChange={updateSettings} roomCode={room.code} onLeave={leave}
+          ctx={{
+            myId: me,
+            mateId: room.players.find(p => p.id !== me)?.id,
+            mateName: room.players.find(p => p.id !== me)?.name || 'Teammate',
+            spawnIndex: Math.max(0, room.players.findIndex(p => p.id === me)),
+          }} />
       )}
       </Suspense>
     </main>

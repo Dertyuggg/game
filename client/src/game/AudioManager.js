@@ -1,6 +1,6 @@
-// Original synthesized sound effects (no audio files). Game stays fully playable with audio off.
+// Original synthesized sound effects (no audio files). The game stays fully playable with audio off.
 export class AudioManager {
-  constructor() { this.ctx = null; this.master = 0.8; this.effects = 0.8; this.noise = null; }
+  constructor() { this.ctx = null; this.master = 0.8; this.effects = 0.8; this.noise = null; this.lastGroan = 0; }
   setVolumes({ master, effects }) { this.master = master; this.effects = effects; }
   get volume() { return this.master * this.effects; }
 
@@ -10,7 +10,7 @@ export class AudioManager {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return false;
         this.ctx = new AC();
-        const len = Math.floor(this.ctx.sampleRate * 0.3);
+        const len = Math.floor(this.ctx.sampleRate * 0.5);
         this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
         const d = this.noise.getChannelData(0);
         for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -19,29 +19,50 @@ export class AudioManager {
       return true;
     } catch { return false; }
   }
+  _ok(scale = 1) { const v = this.volume * scale; return v > 0.01 && this.ensure() ? v : 0; }
 
-  _burst(duration, f0, f1, gain) {
+  _burst(duration, f0, f1, gain, type = 'lowpass') {
     const ctx = this.ctx, t = ctx.currentTime;
     const src = ctx.createBufferSource(); src.buffer = this.noise;
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass';
-    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + duration);
+    const f = ctx.createBiquadFilter(); f.type = type;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + duration);
     const g = ctx.createGain();
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + duration);
     src.connect(f); f.connect(g); g.connect(ctx.destination);
     src.start(t); src.stop(t + duration + 0.02);
   }
-  _tone(freq0, freq1, duration, gain, type = 'sine') {
-    const ctx = this.ctx, t = ctx.currentTime;
+  _tone(f0, f1, duration, gain, type = 'sine', delay = 0) {
+    const ctx = this.ctx, t = ctx.currentTime + delay;
     const o = ctx.createOscillator(); o.type = type;
-    o.frequency.setValueAtTime(freq0, t); o.frequency.exponentialRampToValueAtTime(freq1, t + duration);
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + duration);
     const g = ctx.createGain();
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + duration);
     o.connect(g); g.connect(ctx.destination); o.start(t); o.stop(t + duration + 0.02);
   }
 
-  shot()  { const v = this.volume; if (v <= 0.01 || !this.ensure()) return; this._burst(0.14, 3500, 400, 0.7 * v); this._tone(150, 40, 0.1, 0.6 * v); }
-  empty() { const v = this.volume; if (v <= 0.01 || !this.ensure()) return; this._tone(900, 700, 0.04, 0.25 * v, 'square'); }
-  reload(){ const v = this.volume; if (v <= 0.01 || !this.ensure()) return; this._tone(500, 300, 0.05, 0.25 * v, 'square'); setTimeout(() => this.ctx && this._tone(700, 500, 0.05, 0.25 * v, 'square'), 900); }
-  hit(head) { const v = this.volume; if (v <= 0.01 || !this.ensure()) return; this._tone(head ? 1300 : 800, head ? 900 : 500, 0.06, 0.3 * v, 'triangle'); }
+  shot(kind = 'pistol', quiet = 1) {
+    const v = this._ok(quiet); if (!v) return;
+    switch (kind) {
+      case 'smg': this._burst(0.09, 4200, 600, 0.55 * v); this._tone(190, 60, 0.07, 0.4 * v); break;
+      case 'ar': this._burst(0.12, 3000, 350, 0.65 * v); this._tone(130, 45, 0.1, 0.55 * v); break;
+      case 'shotgun': this._burst(0.28, 2600, 200, 0.95 * v); this._tone(90, 30, 0.22, 0.8 * v); break;
+      case 'sniper': this._burst(0.4, 5000, 150, 1.0 * v); this._tone(70, 25, 0.3, 0.9 * v); break;
+      default: this._burst(0.14, 3500, 400, 0.7 * v); this._tone(150, 40, 0.1, 0.6 * v);
+    }
+  }
+  empty() { const v = this._ok(); if (v) this._tone(900, 700, 0.04, 0.25 * v, 'square'); }
+  reload() { const v = this._ok(); if (!v) return; this._tone(500, 300, 0.05, 0.25 * v, 'square'); this._tone(700, 500, 0.05, 0.25 * v, 'square', 0.9); }
+  hit(head) { const v = this._ok(); if (v) this._tone(head ? 1300 : 800, head ? 900 : 500, 0.06, 0.3 * v, 'triangle'); }
+  kill() { const v = this._ok(); if (v) this._tone(300, 90, 0.18, 0.35 * v, 'sawtooth'); }
+  hurt() { const v = this._ok(); if (!v) return; this._burst(0.25, 900, 120, 0.7 * v); this._tone(110, 60, 0.25, 0.6 * v); }
+  buy() { const v = this._ok(); if (!v) return; this._tone(880, 1320, 0.09, 0.3 * v, 'triangle'); this._tone(1320, 1760, 0.14, 0.3 * v, 'triangle', 0.09); }
+  denied() { const v = this._ok(); if (v) this._tone(200, 140, 0.18, 0.35 * v, 'sawtooth'); }
+  round() { const v = this._ok(); if (!v) return; this._tone(110, 110, 0.9, 0.5 * v, 'sawtooth'); this._tone(165, 160, 0.9, 0.35 * v, 'sawtooth', 0.15); this._burst(0.9, 600, 80, 0.3 * v); }
+  groan(near) {
+    const now = performance.now(); if (now - this.lastGroan < 700) return; this.lastGroan = now;
+    const v = this._ok(Math.max(0.1, 1 - near / 14)); if (!v) return;
+    const base = 70 + Math.random() * 40;
+    this._tone(base * 1.6, base, 0.7, 0.35 * v, 'sawtooth'); this._burst(0.6, 500, 120, 0.25 * v, 'bandpass');
+  }
   close() { try { this.ctx?.close(); } catch {} }
 }
